@@ -41,6 +41,7 @@
     if (name === 'home') renderHome();
     if (name === 'review') renderReview();
     if (name === 'shop') renderShop();
+    if (name === 'guide') renderGuide();
 
     var current = null;
     document.querySelectorAll('.screen').forEach(function (el) {
@@ -248,6 +249,7 @@
 
     setPasteMessage('');
     pasteInput.value = '';
+    Store.logEvent('import', { count: added, duplicates: duplicates }); // 모두 겹쳐도 붙여 넣은 날로 센다
 
     if (!added) {
       showToast('새 리뷰가 없어요. 모두 이미 가져온 리뷰예요.', false);
@@ -435,8 +437,9 @@
     var review = findReview(currentReviewId);
     if (!review || review.ownerUrgent) return;
     review.ownerUrgent = true;
-    review.movedUrgentAt = new Date().toISOString(); // 9단계 사용 기록에서 옮긴 횟수를 셀 때 쓴다
+    review.movedUrgentAt = new Date().toISOString();
     Store.saveReviews(reviews);
+    Store.logEvent('move_urgent', { reviewId: review.id });
     kindPanelOpen = false;
     renderOriginal(review);
     // 누른 버튼이 사라지므로 초점을 새 배지로 옮긴다
@@ -1003,6 +1006,7 @@
       review.copyEdit = editLevel(d); // as-is · partial · rewritten
       review.copyCount = (review.copyCount || 0) + 1;
       Store.saveReviews(reviews);
+      Store.logEvent('copy', { reviewId: review.id, edit: review.copyEdit, kind: c.kind });
       var notice = draftSlot.querySelector('.draft-notice');
       if (notice) notice.parentNode.removeChild(notice);
       showToast('답글을 복사했어요. 배달앱 리뷰 화면에 붙여 넣어 주세요.', true);
@@ -1093,6 +1097,87 @@
     renderShopPreview();
   });
   shopForm.addEventListener('submit', function (event) { event.preventDefault(); saveShop(); });
+
+  // ---------- 남긴 기록 (9단계, PRD 3장 사용 기록) ----------
+  var logSlot = document.querySelector('[data-slot="guide-log"]');
+  var EDIT_NAMES = { 'as-is': '그대로', partial: '일부 고침', rewritten: '새로 씀' };
+
+  // 9단계 전에 쌓인 기록(리뷰에 저장된 값)을 처음 한 번 사용 기록으로 옮겨 담는다
+  function migrateEvents() {
+    if (Store.getEvents() !== null) return;
+    var list = [];
+    var byDay = {};
+    reviews.forEach(function (r) {
+      if (r.pastedAt) byDay[r.pastedAt] = (byDay[r.pastedAt] || 0) + 1;
+      if (r.copiedAt) list.push({ type: 'copy', at: r.copiedAt, reviewId: r.id, edit: r.copyEdit || 'as-is' });
+      if (r.movedUrgentAt) list.push({ type: 'move_urgent', at: r.movedUrgentAt, reviewId: r.id });
+    });
+    Object.keys(byDay).forEach(function (at) { list.push({ type: 'import', at: at, count: byDay[at] }); });
+    list.sort(function (a, b) { return a.at < b.at ? -1 : 1; });
+    Store.saveEvents(list);
+  }
+
+  function dayLabel(iso) {
+    var d = new Date(iso);
+    return (d.getMonth() + 1) + '월 ' + d.getDate() + '일';
+  }
+
+  function pct(n, total) { return total ? Math.round(n / total * 100) + '%' : '0%'; }
+
+  function summarizeEvents(events) {
+    var days = [];
+    var imported = 0;
+    var lastCopy = {}; // 같은 리뷰를 여러 번 복사하면 마지막 복사의 고친 정도로 센다
+    var moved = 0;
+    events.forEach(function (e) {
+      if (e.type === 'import') {
+        imported += e.count || 0;
+        var day = new Date(e.at).toDateString();
+        if (days.indexOf(day) === -1) days.push(day);
+      }
+      if (e.type === 'copy') lastCopy[e.reviewId || e.at] = e.edit || 'as-is';
+      if (e.type === 'move_urgent') moved++;
+    });
+    var edits = { 'as-is': 0, partial: 0, rewritten: 0 };
+    Object.keys(lastCopy).forEach(function (k) { edits[lastCopy[k]] = (edits[lastCopy[k]] || 0) + 1; });
+    var copied = Object.keys(lastCopy).length;
+    return { days: days, imported: imported, copied: copied, edits: edits, moved: moved };
+  }
+
+  function renderGuide() {
+    migrateEvents();
+    var events = Store.getEvents() || [];
+    logSlot.textContent = '';
+    logSlot.className = 'card stack';
+    if (!events.length) {
+      logSlot.appendChild(el('p', 'body', '아직 남긴 기록이 없어요. 리뷰를 가져오면 여기에 쌓여요.'));
+      return;
+    }
+    var sum = summarizeEvents(events);
+    var dl = el('dl', 'data-list');
+    var row = function (title, value, note) {
+      var div = el('div');
+      div.appendChild(el('dt', 'label', title));
+      var dd = el('dd', 'body', value);
+      div.appendChild(dd);
+      if (note) div.appendChild(el('dd', 'caption text-secondary', note));
+      dl.appendChild(div);
+    };
+    var recent = sum.days.slice(-5).reverse().map(function (d) { return dayLabel(d); }).join(', ');
+    row('리뷰를 붙여 넣은 날', sum.days.length ? '모두 ' + sum.days.length + '일 · 리뷰 ' + sum.imported + '개' : '없음',
+      sum.days.length ? '최근: ' + recent : null);
+    row('복사한 초안 수', sum.copied + '개');
+    row('고친 정도', sum.copied
+      ? ['as-is', 'partial', 'rewritten'].map(function (k) {
+          return EDIT_NAMES[k] + ' ' + sum.edits[k] + '개(' + pct(sum.edits[k], sum.copied) + ')';
+        }).join(' · ')
+      : '아직 복사한 초안이 없어요');
+    row('분류를 고친 비율', pct(sum.moved, sum.imported),
+      '[급함으로 옮기기] ' + sum.moved + '번 ÷ 가져온 리뷰 ' + sum.imported + '개');
+    logSlot.appendChild(dl);
+    logSlot.appendChild(el('p', 'caption text-secondary',
+      '기록은 이 휴대폰에만 있어요. 이 화면을 캡처해 기획자에게 보내 주시면 서비스 개선에 큰 도움이 돼요.'));
+  }
 
   // ---------- 토스트 (DESIGN.md Components 8) ----------
   var toast = document.querySelector('.toast');
