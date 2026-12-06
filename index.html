@@ -31,7 +31,7 @@
       <!-- 리뷰가 있으면 목록이 위, 붙여넣기 칸이 아래로 내려간다 (style.css .home--has-reviews) -->
       <section class="stack home__list" aria-labelledby="list-title" hidden>
         <h2 class="title-md" id="list-title">먼저 답할 리뷰</h2>
-        <!-- 2단계에서 급한 순 정렬과 배지를 더한다 -->
+        <!-- 급한 순 정렬과 배지는 app.js renderHome -->
         <ul class="review-list" data-slot="review-list"></ul>
       </section>
 
@@ -66,9 +66,7 @@
 
       <section class="stack" aria-labelledby="kind-title">
         <h2 class="title-md" id="kind-title">어떤 리뷰인지</h2>
-        <div class="card" data-slot="review-kind">
-          <p class="caption text-secondary">2단계에서 채워요</p>
-        </div>
+        <div class="card" data-slot="review-kind"></div>
       </section>
 
       <section class="stack" aria-labelledby="original-title">

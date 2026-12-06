@@ -1,7 +1,7 @@
 /*
  * 사장님 답글 비서 — 규칙 (AI 대신 규칙으로 처리하는 부분)
  * 1단계: 붙여 넣은 글을 리뷰 단위로 나눈다.
- * 2단계에서 분류 규칙(급함 · 확인 필요 · 위험)을 이 파일에 더한다.
+ * 2단계: 리뷰를 분류한다 (classify). 어떤 리뷰인지(칭찬·불만·문의·위험)와 배지(급함·확인 필요)를 정한다.
  *
  * 붙여넣기 형식
  * - 실제 배달 앱 복사 예 (2026-12-06 받음):
@@ -314,12 +314,112 @@
     return { text: blocks.join('\n\n'), reviews: blocks.length, lowConfidence: low };
   }
 
+
+  // ---------- 2단계: 분류 (규칙 먼저, AI 보조는 단어 점수로 흉내) ----------
+  // 숫자 기준은 PRD의 (예시) 값이다. 실제 사장님 반응을 보고 바꾼다.
+  var URGENT_MAX_STARS = 2; // (예시) 이 점수 이하는 항상 '급함'
+  var HIGH_MIN_STARS = 4;   // (예시) 이 점수 이상인데 불만 표현이 있으면 '확인 필요'
+
+  // 협박·욕설·신고 (PRD P-06). 6단계에서 이 리뷰에는 초안을 만들지 않는다
+  var RISK_WORDS = /신고|고소|고발|소송|민원|식약처|구청|위생과|가만\s*안|죽여|죽을\s*줄|씨발|시발|ㅅㅂ|ㅆㅂ|개새|병신|ㅂㅅ|미친놈|꺼져|좆/;
+  var RISK_REASON = '이 리뷰는 직접 확인이 필요해요';
+
+  // 사장님 판단이 꼭 필요한 내용 (DESIGN.md 3번: 환불·위생·알레르기)
+  var SENSITIVE_TOPICS = [
+    { re: /이물질|머리카락|머리\s*카락|벌레|비닐|철사|플라스틱|쇳조각|털이\s*나|털\s*나왔/, reason: '음식 이물질 언급 — 사실 확인 후 답해 주세요' },
+    { re: /위생|더럽|더러|곰팡|상했|상한|쉰내|쉰\s*맛|썩/, reason: '위생 언급 — 사실 확인 후 답해 주세요' },
+    { re: /알레르기|알러지|두드러기|가려웠|가렵|배탈|설사|토했|구토|식중독|응급실|병원/, reason: '몸 상태(알레르기·배탈) 언급 — 사실 확인 후 답해 주세요' },
+    { re: /환불|보상|돈\s*돌려|취소해\s*주/, reason: '환불·보상 요청 — 약속하기 전에 직접 판단해 주세요' }
+  ];
+
+  // 불만 표현 (부정어). 별점이 높아도 이 말이 있으면 다시 본다
+  var NEGATIVE_WORDS = /눅눅|식었|식어서|식어\s*있|차가웠|차갑|불어서|불었|퍼졌|짰|짜요|짜게|짜네|싱거|적어|적었|적네|적음|별로|실망|아쉽|아쉬웠|늦|안\s*왔|안\s*와서|안왔|빠졌|누락|다른\s*메뉴|잘못\s*왔|최악|맛없|맛이\s*없|불친절|퍽퍽|질기|질겼|탔어|탄\s*맛|새서|새고|샜|젖었|비싸|덜\s*익|덜\s*데워|안\s*받|ㅠ|ㅜ|ㅡㅡ|다시는|안\s*시켜|그닥|비려|비린|딱딱|느끼|돈\s*아까|성의\s*없|불만|전화도\s*안/;
+  var POSITIVE_WORDS = /맛있|맛나|최고|친절|좋아|좋았|좋네|좋고|좋습|감사|번창|추천|단골|또\s*시|재주문|만족|훌륭|대박|짱|잘\s*먹|넉넉|많아요|많고|빠르|빨리\s*왔|따뜻|바삭|찰떡|미쳤|무난|딱\s*좋/;
+  var QUESTION_WORDS = /\?|？|되나요|있나요|하나요|인가요|언제|가능한가|궁금/;
+
+  function countMatches(re, text) {
+    var g = new RegExp(re.source, 'g');
+    return (text.match(g) || []).length;
+  }
+
+  // 리뷰 하나를 분류한다.
+  // 돌려주는 값: { kind: 칭찬|불만|문의|위험, badge: 'urgent'|'check'|null, reason: 이유 한 줄|null, confused: AI가 헷갈렸는지 }
+  // 사장님이 [급함으로 옮기기]를 누른 리뷰(ownerUrgent)는 규칙보다 사장님 결정을 따른다.
+  function classify(review) {
+    var text = review.text || '';
+    var stars = (review.stars === null || review.stars === undefined) ? null : review.stars;
+
+    var risk = RISK_WORDS.test(text);
+    var topic = null;
+    for (var i = 0; i < SENSITIVE_TOPICS.length; i++) {
+      if (SENSITIVE_TOPICS[i].re.test(text)) { topic = SENSITIVE_TOPICS[i].reason; break; }
+    }
+    var topicReason = risk ? RISK_REASON : topic;
+
+    var neg = countMatches(NEGATIVE_WORDS, text);
+    var pos = countMatches(POSITIVE_WORDS, text);
+    var question = QUESTION_WORDS.test(text);
+
+    // 내용 분류 (가짜 AI 보조: 칭찬 단어와 불만 단어 점수 비교)
+    var kind;
+    var confused = false; // 별점과 글 내용이 어긋나 AI가 헷갈린 경우
+    if (risk) kind = '위험';
+    else if (topic || neg > pos) kind = '불만';
+    else if (pos > neg) kind = '칭찬';
+    else if (question) kind = '문의';
+    else if (stars !== null && stars <= URGENT_MAX_STARS) kind = '불만';
+    else if (stars !== null && stars >= HIGH_MIN_STARS) kind = '칭찬';
+    else if (neg > 0) kind = '불만';   // 칭찬과 불만이 섞인 3점대 리뷰는 불만 쪽으로 본다
+    else kind = '칭찬';
+
+    var badge = null;
+    var reason = null;
+    if (review.ownerUrgent) {
+      badge = 'urgent'; reason = topicReason;
+    } else if (stars !== null && stars <= URGENT_MAX_STARS) {
+      badge = 'urgent'; reason = topicReason;                      // ① 낮은 별점은 급함 고정
+    } else if (stars === null) {
+      badge = 'check'; reason = topicReason || '별점이 없어서 급한지 알 수 없어요'; // ②
+    } else if (topicReason) {
+      badge = 'check'; reason = topicReason;                       // ③ ④ 위생·환불·위험
+    } else if (stars >= HIGH_MIN_STARS && neg > 0) {
+      badge = 'check'; reason = '별점은 높지만 불만 표현이 있어요'; confused = true; // ⑤
+    } else if (stars < HIGH_MIN_STARS && neg > 0) {
+      badge = 'urgent';                                            // ⑥ 3점대 불만
+    }
+    return { kind: kind, badge: badge, reason: reason, confused: confused };
+  }
+
+  var BADGE_RANK = { urgent: 0, check: 1 };
+
+  // 급한 순으로 정렬한 새 배열을 돌려준다: 급함 → 확인 필요 → 나머지.
+  // 같은 칸 안에서는 별점이 낮은 리뷰 먼저, 별점이 같으면 최근에 가져온 리뷰 먼저.
+  function sortByUrgency(list) {
+    return list.map(function (review, index) {
+      var c = classify(review);
+      return { review: review, c: c, index: index };
+    }).sort(function (a, b) {
+      var ra = a.c.badge ? BADGE_RANK[a.c.badge] : 2;
+      var rb = b.c.badge ? BADGE_RANK[b.c.badge] : 2;
+      if (ra !== rb) return ra - rb;
+      var sa = a.review.stars === null || a.review.stars === undefined ? 2.5 : a.review.stars;
+      var sb = b.review.stars === null || b.review.stars === undefined ? 2.5 : b.review.stars;
+      if (sa !== sb) return sa - sb;
+      var pa = a.review.pastedAt || '', pb = b.review.pastedAt || '';
+      if (pa !== pb) return pa < pb ? 1 : -1;
+      return a.index - b.index;
+    }).map(function (x) { return { review: x.review, classification: x.c }; });
+  }
+
   // 같은 리뷰인지 판단하는 열쇠: 닉네임 + 띄어쓰기를 정리한 본문
   function reviewKey(review) {
     return review.nickname + '|' + review.text.replace(/\s+/g, ' ').trim();
   }
 
-  var api = { parseReviews: parseReviews, reviewKey: reviewKey, ocrLinesToText: ocrLinesToText };
+  var api = {
+    parseReviews: parseReviews, reviewKey: reviewKey, ocrLinesToText: ocrLinesToText,
+    classify: classify, sortByUrgency: sortByUrgency
+  };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RRARules = api;
 })(this);

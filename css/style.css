@@ -320,6 +320,44 @@ nav.stack { gap: var(--button-gap); }
   row-gap: var(--space-xs);
 }
 
+.review-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-sm) var(--space-md);
+}
+
+/* 배지 (DESIGN.md Components 3 '확인 필요', 3-1 '급함'). 누를 수 없는 표시용, 그림자 없음 */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  flex: none;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+}
+.badge__icon { width: 1.125em; height: 1.125em; flex: none; }
+.badge--urgent {
+  background: var(--urgent-badge-bg);
+  color: var(--urgent-badge-text);
+}
+.badge--check {
+  background: var(--review-needed-bg);
+  color: var(--review-needed-text);
+  border: 1px solid var(--review-needed-border);
+}
+
+/* 이유 한 줄 */
+.review-card__reason { display: block; font-weight: 600; }
+.review-card__reason--check  { color: var(--review-needed-text); }
+.review-card__reason--urgent { color: var(--text-primary); }
+
+.stack-sm { display: flex; flex-direction: column; gap: var(--space-md); }
+.review-kind__head { display: flex; align-items: center; }
+.stack-sm > .btn { align-self: stretch; }
+
 .review-card__stars { color: var(--text-primary); }
 .review-card__star  { color: var(--accent); }
 

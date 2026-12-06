@@ -103,14 +103,38 @@
     return meta;
   }
 
-  function buildListCard(review) {
+  // '급함' · '확인 필요' 배지 (DESIGN.md Components 3, 3-1). 누를 수 없는 표시용
+  var CLOCK_ICON = '<svg class="badge__icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+  var ALERT_ICON = '<svg class="badge__icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5"/><path d="M12 16.5h.01"/></svg>';
+
+  function buildBadge(badge) {
+    if (!badge) return null;
+    var node = el('span', 'badge label badge--' + badge);
+    node.innerHTML = badge === 'urgent' ? CLOCK_ICON : ALERT_ICON;
+    node.appendChild(el('span', '', badge === 'urgent' ? '급함' : '확인 필요'));
+    return node;
+  }
+
+  // 배지 아래 이유 한 줄 (DESIGN.md Do: '확인 필요' 배지와 이유 한 줄을 함께)
+  function buildReason(c) {
+    if (!c.reason) return null;
+    return el('span', 'review-card__reason caption review-card__reason--' + c.badge, c.reason);
+  }
+
+  function buildListCard(review, c) {
     var li = el('li');
-    var card = el('article', 'card review-card');
+    var card = el('article', 'card review-card' + (c.badge ? ' review-card--' + c.badge : ''));
 
     var open = el('button', 'review-card__open');
     open.type = 'button';
     open.setAttribute('data-open-review', review.id);
-    open.appendChild(buildMeta(review));
+    var head = el('span', 'review-card__head');
+    head.appendChild(buildMeta(review));
+    var badge = buildBadge(c.badge);
+    if (badge) head.appendChild(badge);
+    open.appendChild(head);
+    var reason = buildReason(c);
+    if (reason) open.appendChild(reason);
     var text = el('span', 'review-card__text review-card__text--clamp body', review.text);
     open.appendChild(text);
 
@@ -146,7 +170,10 @@
 
   function renderHome() {
     list.textContent = '';
-    reviews.forEach(function (review) { list.appendChild(buildListCard(review)); });
+    // 급한 순: 급함 → 확인 필요 → 나머지 (rules.js sortByUrgency)
+    Rules.sortByUrgency(reviews).forEach(function (item) {
+      list.appendChild(buildListCard(item.review, item.classification));
+    });
     var has = reviews.length > 0;
     listSection.hidden = !has;
     homeBody.classList.toggle('home--has-reviews', has);
@@ -280,11 +307,51 @@
 
   // ---------- 리뷰 보기 ----------
   var originalSlot = document.querySelector('[data-slot="review-original"]');
+  var kindSlot = document.querySelector('[data-slot="review-kind"]');
+
+  // 어떤 리뷰인지: 배지와 이유, 그리고 [급함으로 옮기기] (PRD 5장 예외 표)
+  // 내용 분류(칭찬·불만·문의·위험)를 보여 주고 사장님이 고르는 것은 3단계에서 더한다
+  function renderKind(review) {
+    var c = Rules.classify(review);
+    kindSlot.textContent = '';
+    kindSlot.className = 'card stack-sm';
+    var head = el('div', 'review-kind__head');
+    var badge = buildBadge(c.badge);
+    if (badge) head.appendChild(badge);
+    else head.appendChild(el('span', 'label', '급한 리뷰는 아니에요'));
+    kindSlot.appendChild(head);
+
+    if (c.confused && c.badge === 'check') kindSlot.appendChild(el('p', 'body', 'AI가 헷갈린 리뷰예요'));
+    if (c.reason) kindSlot.appendChild(el('p', 'caption review-card__reason review-card__reason--' + c.badge, c.reason));
+    if (review.ownerUrgent) kindSlot.appendChild(el('p', 'caption text-secondary', '사장님이 급함으로 옮긴 리뷰예요'));
+
+    if (c.badge !== 'urgent') {
+      var move = el('button', 'btn btn--secondary', '급함으로 옮기기');
+      move.type = 'button';
+      move.setAttribute('data-action', 'move-urgent');
+      kindSlot.appendChild(move);
+    }
+  }
+
+  function moveToUrgent() {
+    var review = findReview(currentReviewId);
+    if (!review || review.ownerUrgent) return;
+    review.ownerUrgent = true;
+    review.movedUrgentAt = new Date().toISOString(); // 8단계 사용 기록에서 옮긴 횟수를 셀 때 쓴다
+    Store.saveReviews(reviews);
+    renderKind(review);
+    // 누른 버튼이 사라지므로 초점을 새 배지로 옮긴다
+    var badge = kindSlot.querySelector('.badge');
+    badge.setAttribute('tabindex', '-1');
+    badge.focus();
+    showToast('급함으로 옮겼어요. 목록 맨 위에 보여요.', true);
+  }
 
   function renderReview() {
     var review = findReview(currentReviewId);
     originalSlot.textContent = '';
     if (!review) return;
+    renderKind(review);
     originalSlot.appendChild(buildMeta(review));
     originalSlot.appendChild(el('p', 'review-card__text body', review.text));
   }
@@ -322,6 +389,7 @@
     var action = target.getAttribute('data-action');
     if (action === 'back') back();
     if (action === 'import') importReviews();
+    if (action === 'move-urgent') moveToUrgent();
     if (action === 'capture' && !captureBusy) captureInput.click();
     if (action === 'expand') {
       var text = target.closest('.review-card').querySelector('.review-card__text');
