@@ -123,24 +123,25 @@
 
   // 복사한 리뷰 표시 (배지 자리)
   var CHECK_ICON_DONE = '<svg class="badge__icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
-  function buildDoneSticker() {
+  function buildDoneSticker(text) {
     var node = el('span', 'kind-sticker done-sticker label');
     node.innerHTML = CHECK_ICON_DONE;
-    node.appendChild(el('span', '', '복사함'));
+    node.appendChild(el('span', '', text));
     return node;
   }
 
   function buildListCard(review, c) {
     var li = el('li');
+    var handled = !review.copiedAt && c.kind === '위험' && !!review.riskHandledAt;
     var card = el('article', 'card review-card' + (c.badge ? ' review-card--' + c.badge : '') +
-      (review.copiedAt ? ' review-card--done' : ''));
+      (review.copiedAt || handled ? ' review-card--done' : ''));
 
     var open = el('button', 'review-card__open');
     open.type = 'button';
     open.setAttribute('data-open-review', review.id);
     var head = el('span', 'review-card__head');
     head.appendChild(buildMeta(review));
-    var badge = review.copiedAt ? buildDoneSticker() : buildBadge(c.badge);
+    var badge = review.copiedAt ? buildDoneSticker('복사함') : handled ? buildDoneSticker('대응 확인함') : buildBadge(c.badge);
     if (badge) head.appendChild(badge);
     open.appendChild(head);
     var reason = buildReason(c);
@@ -183,8 +184,12 @@
     // 급한 순: 급함 → 확인 필요 → 나머지 (rules.js sortByUrgency)
     // 복사한 리뷰는 맨 아래로 (5단계)
     var sorted = Rules.sortByUrgency(reviews);
-    var todo = sorted.filter(function (item) { return !item.review.copiedAt; });
-    var done = sorted.filter(function (item) { return item.review.copiedAt; });
+    // 처리된 리뷰: 복사했거나, 위험 리뷰에서 [대응 방법 보기]를 열어 봄 (D17)
+    var isDone = function (item) {
+      return !!item.review.copiedAt || (item.classification.kind === '위험' && !!item.review.riskHandledAt);
+    };
+    var todo = sorted.filter(function (item) { return !isDone(item); });
+    var done = sorted.filter(isDone);
     todo.concat(done).forEach(function (item) {
       list.appendChild(buildListCard(item.review, item.classification));
     });
@@ -478,29 +483,65 @@
   }
 
   // 초안 보기: 문장마다 나눠서, 누른 문장이 선택된 채로 고치기 창이 열린다 (US-05)
-  function buildDraftView(text) {
+  // 안전장치에 걸린 문장은 노란 밑줄 + 바로 아래 이유 한 줄과 [표현 바꾸기] [그대로 두기] (DESIGN.md 3-2)
+  // 키보드로는 [고치기] 버튼으로 연다 (밑줄 안내 속 버튼과 겹치지 않게 보기 영역은 버튼으로 만들지 않는다)
+  function buildDraftView(text, issues) {
+    issues = issues || [];
     var view = el('div', 'draft__text body-lg');
-    view.setAttribute('role', 'button');
-    view.setAttribute('tabindex', '0');
     view.setAttribute('data-action', 'edit-draft');
-    view.setAttribute('aria-describedby', 'draft-edit-hint');
-    var offset = 0;
-    text.split('\n').forEach(function (line, li) {
-      if (li > 0) { view.appendChild(document.createTextNode('\n')); offset += 1; }
-      (line.match(/[^.!?]+[.!?]*\s*|[.!?]+\s*/g) || []).forEach(function (sentence) {
-        var span = el('span', 'draft__sentence');
-        span.setAttribute('data-start', offset);
-        span.setAttribute('data-end', offset + sentence.replace(/\s+$/, '').length);
-        // [여기에 답을 적어 주세요] 자리는 눈에 띄게
-        sentence.split(Drafts.BLANK).forEach(function (part, i) {
+    var lines = {};
+    Rules.splitSentences(text).forEach(function (s) { (lines[s.line] = lines[s.line] || []).push(s); });
+    text.split('\n').forEach(function (lineText, li) {
+      var line = el('div', 'draft__line');
+      (lines[li] || []).forEach(function (s, si) {
+        var issue = null;
+        issues.forEach(function (it, k) { if (it.start === s.start) issue = { it: it, k: k }; });
+        var span = el(issue ? 'mark' : 'span', 'draft__sentence' + (issue ? ' draft__sentence--flag' : ''));
+        span.setAttribute('data-start', s.start);
+        span.setAttribute('data-end', s.end);
+        if (issue) span.id = 'flag-' + issue.k;
+        s.text.split(Drafts.BLANK).forEach(function (part, i) {
           if (i > 0) span.appendChild(el('span', 'draft__blank', Drafts.BLANK));
           if (part) span.appendChild(document.createTextNode(part));
         });
-        view.appendChild(span);
-        offset += sentence.length;
+        if (si > 0) line.appendChild(document.createTextNode(' '));
+        line.appendChild(span);
+      });
+      if (!lineText) line.appendChild(document.createTextNode(' '));
+      view.appendChild(line);
+      issues.forEach(function (it, k) {
+        if (Rules.splitSentences(text).some(function (s) { return s.start === it.start && s.line === li; })) {
+          view.appendChild(buildFlag(it, k));
+        }
       });
     });
     return view;
+  }
+
+  function buildFlag(issue, k) {
+    var box = el('div', 'draft-flag');
+    box.setAttribute('data-action', 'flag'); // 안내를 눌러도 고치기 창이 열리지 않게
+    var why = el('p', 'caption draft-flag__reason');
+    why.innerHTML = ALERT_ICON;
+    why.appendChild(el('span', '', issue.reason));
+    why.id = 'flag-reason-' + k;
+    box.appendChild(why);
+    var row = el('div', 'draft-flag__actions');
+    var fix = button('btn btn--secondary', '표현 바꾸기', 'flag-fix');
+    fix.setAttribute('data-issue', k);
+    fix.setAttribute('aria-describedby', why.id);
+    var keep = button('btn btn--secondary', '그대로 두기', 'flag-keep');
+    keep.setAttribute('data-issue', k);
+    keep.setAttribute('aria-describedby', why.id);
+    row.appendChild(fix);
+    row.appendChild(keep);
+    box.appendChild(row);
+    return box;
+  }
+
+  function draftIssues(review) {
+    var d = review.draft;
+    return d && d.text ? Rules.checkDraft(d.text, review, d.keep) : [];
   }
 
   function buildDraftLabel(edited) {
@@ -551,7 +592,8 @@
     }
 
     // 말투 칩 (DESIGN.md 5번): 함께 켤 수 있다 (D12). 기본 틀에는 없음
-    if (d.source !== 'fallback') {
+    var ai = d.source !== 'owner'; // 위험 리뷰에 사장님이 직접 쓴 답글에는 AI 도구가 없다
+    if (ai && d.source !== 'fallback') {
       var group = el('div', 'tone-chips');
       group.setAttribute('role', 'group');
       group.setAttribute('aria-label', '말투');
@@ -571,18 +613,20 @@
     }
 
     // 고친 답글은 AI가 바꾸지 않는다 (US-05, D11)
-    if (d.edited) {
+    if (d.edited && ai) {
       tools.appendChild(el('p', 'caption text-secondary', '고친 답글은 AI가 바꾸지 않아요. AI 초안으로 돌아가려면 [되돌리기]를 눌러 주세요.'));
     }
-    if (used >= REGEN_LIMIT) {
+    if (ai && used >= REGEN_LIMIT) {
       tools.appendChild(el('p', 'body', '다시 만들기는 3번까지예요. 직접 고쳐 보시겠어요?'));
     }
 
     var actions = el('div', 'draft-actions');
     actions.appendChild(button('btn btn--secondary', '고치기', 'edit-draft'));
-    var regen = button('btn btn--secondary', '다시 만들기', 'regenerate');
-    regen.disabled = d.edited || used >= REGEN_LIMIT;
-    actions.appendChild(regen);
+    if (ai) {
+      var regen = button('btn btn--secondary', '다시 만들기', 'regenerate');
+      regen.disabled = d.edited || used >= REGEN_LIMIT;
+      actions.appendChild(regen);
+    }
     if (review.draftHistory && review.draftHistory.length) {
       actions.appendChild(button('btn btn--secondary', '되돌리기', 'undo-draft'));
     }
@@ -596,16 +640,23 @@
     draftSlot.className = 'card stack-sm';
     draftSlot.removeAttribute('aria-busy');
 
+    var d = review.draft;
     if (c.kind === '위험') {
-      // P-06: 초안을 만들지 않는다. [대응 방법 보기]는 6단계
+      // P-06: 초안을 만들지 않는다. 대응 방법을 안내하고, 사장님이 원하면 직접 쓴다 (AI는 쓰지 않음)
       draftSlot.appendChild(el('p', 'body', '이 리뷰는 직접 확인이 필요해요'));
       draftSlot.appendChild(el('p', 'caption text-secondary', '협박·욕설·신고 같은 말이 있는 리뷰에는 AI가 답글 초안을 만들지 않아요.'));
-      updateCopyButton();
-      return;
+      draftSlot.appendChild(buildRiskGuide(review));
+      if (!d || d.source !== 'owner' || d.kind !== '위험') {
+        var own = el('div', 'draft-actions');
+        own.appendChild(button('btn btn--secondary', '고치기', 'write-own'));
+        draftSlot.appendChild(own);
+        draftSlot.appendChild(el('p', 'caption text-secondary', '[고치기]를 누르면 답글을 직접 쓸 수 있어요.'));
+        updateCopyButton();
+        return;
+      }
     }
 
-    var d = review.draft;
-    if (!d || !d.text || d.kind !== c.kind) {
+    if (c.kind !== '위험' && (!d || !d.text || d.kind !== c.kind || d.source === 'owner')) {
       generateDraft(review, c, { attempt: (d && d.attempt) || 0, tone: (d && d.tone) || {} }, null);
       return;
     }
@@ -614,10 +665,7 @@
     var body = el('div', 'draft__body');
     var tools = el('div', 'stack-sm draft-tools');
     renderDraftHead(review, head);
-    body.appendChild(buildDraftView(d.text));
-    var hint = el('span', 'visually-hidden', '누르면 고칠 수 있어요');
-    hint.id = 'draft-edit-hint';
-    body.appendChild(hint);
+    body.appendChild(buildDraftView(d.text, draftIssues(review)));
     renderDraftTools(review, c, tools);
     draftSlot.appendChild(head);
     draftSlot.appendChild(body);
@@ -741,10 +789,8 @@
       if (!editing) return;
       editing = null;
       body.textContent = '';
-      body.appendChild(buildDraftView(review.draft.text));
-      var hint = el('span', 'visually-hidden', '누르면 고칠 수 있어요');
-      hint.id = 'draft-edit-hint';
-      body.appendChild(hint);
+      body.appendChild(buildDraftView(review.draft.text, draftIssues(review)));
+      updateCopyButton();
     });
   }
 
@@ -762,6 +808,89 @@
     btn.setAttribute('aria-expanded', box.hidden ? 'false' : 'true');
   }
 
+  // ----- 위험 리뷰 [대응 방법 보기] (6단계, PRD P-06) -----
+  var guideOpen = false;
+  var RISK_STEPS = [
+    '바로 답하지 말고 한 번 쉬어 주세요. 감정이 담긴 답글은 다툼을 키울 수 있어요.',
+    '주문 내역, 음식 사진, 배달 기록으로 사실을 먼저 확인해 주세요.',
+    '욕설·허위 내용이면 배달앱 고객센터에 리뷰 신고나 게시 중단을 요청할 수 있어요.',
+    '협박을 받았다면 내용을 캡처해 두고 112에 신고해 주세요.',
+    '답글을 단다면 사실만 짧게, 개인정보 없이 써 주세요.'
+  ];
+
+  function buildRiskGuide(review) {
+    var wrap = el('div', 'stack-sm');
+    var toggle = button('btn btn--secondary', '대응 방법 보기', 'show-guide');
+    toggle.setAttribute('aria-expanded', guideOpen ? 'true' : 'false');
+    toggle.setAttribute('aria-controls', 'risk-guide');
+    wrap.appendChild(toggle);
+    var panel = el('div', 'kind-panel risk-guide');
+    panel.id = 'risk-guide';
+    panel.hidden = !guideOpen;
+    var list = el('ol', 'risk-guide__list body');
+    RISK_STEPS.forEach(function (t) { list.appendChild(el('li', '', t)); });
+    panel.appendChild(list);
+    panel.appendChild(el('p', 'caption text-secondary', '이 안내는 법률 자문이 아니에요. 필요하면 전문가와 상담해 주세요.'));
+    wrap.appendChild(panel);
+    return wrap;
+  }
+
+  function toggleGuide() {
+    var review = findReview(currentReviewId);
+    if (!review) return;
+    guideOpen = !guideOpen;
+    if (guideOpen && !review.riskHandledAt) {
+      review.riskHandledAt = new Date().toISOString(); // D17: 대응 방법을 열어 보면 처리됨
+      Store.saveReviews(reviews);
+    }
+    renderDraft(review, Rules.classify(review));
+    draftSlot.querySelector('[data-action="show-guide"]').focus();
+  }
+
+  // 위험 리뷰에 사장님이 직접 쓰기 (AI 글 없음)
+  function writeOwn() {
+    var review = findReview(currentReviewId);
+    if (!review) return;
+    review.draft = { text: '', aiText: '', source: 'owner', kind: '위험', attempt: 0, tone: {}, edited: true,
+      createdAt: new Date().toISOString() };
+    Store.saveReviews(reviews);
+    renderDraft(review, Rules.classify(review));
+    editDraft();
+  }
+
+  // ----- 노란 밑줄: [표현 바꾸기] [그대로 두기] (6단계, PRD P-01) -----
+  function fixIssue(k) {
+    var review = findReview(currentReviewId);
+    var it = review && draftIssues(review)[k];
+    if (!it) return;
+    var d = review.draft;
+    remember(review, d);
+    d.text = d.text.slice(0, it.start) + it.replacement + d.text.slice(it.end);
+    if (!d.edited) d.aiText = d.text; // 아직 고치지 않은 AI 초안이면 AI 초안 자체를 고친 것으로 본다
+    Store.saveReviews(reviews);
+    renderDraft(review, Rules.classify(review));
+    focusAfterFlag(k);
+    showToast('표현을 바꿨어요. [되돌리기]로 되돌릴 수 있어요.', true);
+  }
+
+  function keepIssue(k) {
+    var review = findReview(currentReviewId);
+    var it = review && draftIssues(review)[k];
+    if (!it) return;
+    review.draft.keep = (review.draft.keep || []).concat([it.key]);
+    Store.saveReviews(reviews);
+    renderDraft(review, Rules.classify(review));
+    focusAfterFlag(k);
+  }
+
+  // 남은 밑줄 안내가 있으면 그 [표현 바꾸기]로, 없으면 [고치기]로 초점
+  function focusAfterFlag(k) {
+    var next = draftSlot.querySelector('[data-action="flag-fix"][data-issue="' + k + '"]') ||
+      draftSlot.querySelector('[data-action="flag-fix"]') ||
+      draftSlot.querySelector('.draft-actions [data-action="edit-draft"]');
+    if (next) next.focus();
+  }
+
   // ----- 복사하기 (5단계, PRD P-02 · DESIGN.md 8번) -----
   var copyButton = document.getElementById('copy-button');
   var copyConfirmed = false; // '확인 필요' 리뷰에서 [확인하고 복사하기]를 한 번 눌렀는지 (D14)
@@ -769,9 +898,12 @@
   // 하단 [복사하기]: 초안이 없거나 만드는 중이면 잠금, '확인 필요'면 [확인하고 복사하기]
   function updateCopyButton() {
     var review = findReview(currentReviewId);
-    var ready = !!(review && review.draft && review.draft.text) &&
-      !draftSlot.hasAttribute('aria-busy') && Rules.classify(review).kind !== '위험';
-    var check = !!review && Rules.classify(review).badge === 'check';
+    var c = review && Rules.classify(review);
+    var d = review && review.draft;
+    var usable = !!(d && d.text) && (c.kind !== '위험' || d.source === 'owner');
+    var ready = usable && !draftSlot.hasAttribute('aria-busy');
+    // '확인 필요' 리뷰, 또는 노란 밑줄이 남은 답글은 한 번 더 확인 (D14, D19)
+    var check = !!review && (c.badge === 'check' || (usable && draftIssues(review).length > 0));
     copyButton.disabled = !ready;
     copyButton.textContent = check && !copyConfirmed ? '확인하고 복사하기' : '복사하기';
   }
@@ -789,6 +921,7 @@
 
   // 고친 정도: 그대로 / 일부 고침 / 새로 씀 (PRD 3장 사용 기록, 9단계에서 요약)
   function editLevel(draft) {
+    if (draft.source === 'owner') return 'rewritten'; // 위험 리뷰에 직접 쓴 답글
     if (!draft.aiText || draft.text === draft.aiText) return 'as-is';
     var words = function (t) { return t.replace(/[.,!?~]/g, ' ').split(/\s+/).filter(Boolean); };
     var ai = words(draft.aiText);
@@ -827,6 +960,16 @@
     var c = Rules.classify(review);
     var d = review.draft;
 
+    // D19: 노란 밑줄이 남았으면 그 문장부터 확인
+    var issues = draftIssues(review);
+    if (issues.length && !copyConfirmed) {
+      copyConfirmed = true;
+      showDraftNotice('밑줄 친 문장을 확인해 주세요. 괜찮으면 [복사하기]를 눌러 주세요.');
+      var first = document.getElementById('flag-0');
+      (first || draftSlot).scrollIntoView({ block: 'center', behavior: 'smooth' });
+      updateCopyButton();
+      return;
+    }
     // D14: '확인 필요' 리뷰는 한 번 더 읽게 한 뒤 복사
     if (c.badge === 'check' && !copyConfirmed) {
       copyConfirmed = true;
@@ -870,6 +1013,7 @@
     if (!review) return;
     kindPanelOpen = false;
     copyConfirmed = false;
+    guideOpen = false;
     var c = renderOriginal(review);
     renderDraft(review, c);
   }
@@ -914,6 +1058,10 @@
     if (action === 'tone') toggleTone(target.getAttribute('data-tone'));
     if (action === 'undo-draft') undoDraft();
     if (action === 'copy') copyReply();
+    if (action === 'show-guide') toggleGuide();
+    if (action === 'write-own') writeOwn();
+    if (action === 'flag-fix') fixIssue(+target.getAttribute('data-issue'));
+    if (action === 'flag-keep') keepIssue(+target.getAttribute('data-issue'));
     if (action === 'show-origin') toggleOrigin(target);
     if (action === 'edit-draft') {
       if (target.classList.contains('draft__text')) editFromTap(event.target);
@@ -930,15 +1078,6 @@
       Store.markStarted();
       history.replaceState({ screen: 'home' }, '');
       show('home');
-    }
-  });
-
-  // 초안 보기(role=button)는 Enter·Space로도 고치기 창을 연다
-  document.addEventListener('keydown', function (event) {
-    var view = event.target.closest && event.target.closest('.draft__text[data-action="edit-draft"]');
-    if (view && (event.key === 'Enter' || event.key === ' ')) {
-      event.preventDefault();
-      editDraft();
     }
   });
 

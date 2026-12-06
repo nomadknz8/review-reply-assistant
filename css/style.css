@@ -554,6 +554,35 @@ nav.stack { gap: var(--button-gap); }
 /* 복사 전에 확인할 것 */
 .draft-notice { font-weight: 700; }
 
+/* ---------- 초안 안전장치와 위험 리뷰 (6단계) ---------- */
+.draft__line { display: block; }
+/* '확인 필요' 밑줄 (DESIGN.md 3-2): 3px 실선 + 바로 아래 이유 한 줄 */
+.draft__sentence--flag {
+  background: none;
+  color: inherit;
+  text-decoration: underline solid var(--review-needed-underline) 3px;
+  text-underline-offset: 4px;
+  text-decoration-skip-ink: none;
+}
+.draft-flag {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin: var(--space-sm) 0 var(--space-md);
+  cursor: default;
+}
+.draft-flag__reason {
+  display: flex;
+  gap: var(--space-xs);
+  align-items: flex-start;
+  color: var(--review-needed-text);
+  font-weight: 600;
+}
+.draft-flag__reason .badge__icon { margin-top: 0.2em; }
+.draft-flag__actions { display: flex; flex-wrap: wrap; gap: var(--button-gap); }
+.draft-flag__actions .btn { flex: 1 1 auto; width: auto; }
+.risk-guide__list { margin: 0; padding-left: 1.25em; display: flex; flex-direction: column; gap: var(--space-sm); }
+
 .review-card__stars { color: var(--text-primary); }
 .review-card__star  { color: var(--accent); }
 

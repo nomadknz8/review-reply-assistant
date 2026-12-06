@@ -418,6 +418,84 @@
     }).map(function (x) { return { review: x.review, classification: x.c }; });
   }
 
+
+  // ---------- 6단계: 초안 안전장치 (PRD P-01, US-05) ----------
+  // 초안(또는 사장님이 고친 답글)에서 손님이 오해할 수 있는 문장을 찾는다. 글은 바꾸지 않고 표시만 한다.
+  var PROMISE_WORDS = /다음\s*(?:주문|번|엔|에는|에|부터)?[^.!?]{0,20}(?:챙겨\s*드|드릴게|드리겠|해\s*드릴|넣어\s*드)|서비스로?\s*(?:챙겨|드릴|드리|넣어)|할인|환불|보상|쿠폰|무료|공짜|덤으로|약속(?:드|할|하겠)/;
+  var FOOD_WORDS = ['김밥', '떡볶이', '순대', '라면', '쫄면', '볶음밥', '튀김', '치킨', '피자', '햄버거', '족발', '보쌈',
+    '짜장면', '짬뽕', '탕수육', '돈가스', '초밥', '국밥', '찌개', '파스타', '샐러드', '만두', '어묵', '오뎅', '라볶이',
+    '치킨무', '단무지', '콜라', '사이다', '음료'];
+  var DATE_WORDS = /내일|모레|글피|다음\s*주|이번\s*주|다음\s*달|주말|[월화수목금토일]요일|\d+\s*(?:월|일|시)(?![가-힣])/g;
+  var PERSONAL_WORDS = /0\d{1,2}[-\s.]?\d{3,4}[-\s.]?\d{4}|[가-힣]+(?:로|길)\s*\d+(?:-\d+)?|[가-힣]+동\s*\d+(?:-\d+)?(?:번지)?/g;
+  var SAFE_SENTENCE = '말씀해 주신 부분은 꼼꼼히 확인하겠습니다.';
+
+  function topicJosa(text) {
+    var code = text.charCodeAt(text.length - 1);
+    var batchim = code >= 0xAC00 && code <= 0xD7A3 && (code - 0xAC00) % 28 !== 0;
+    return batchim ? '은' : '는';
+  }
+
+  // 초안 글을 문장으로 나눈다 (줄 단위, 위치 포함). 화면의 문장 나누기와 같다
+  function splitSentences(text) {
+    var out = [];
+    var offset = 0;
+    text.split('\n').forEach(function (line, li) {
+      if (li > 0) offset += 1;
+      (line.match(/[^.!?]+[.!?]*\s*|[.!?]+\s*/g) || []).forEach(function (raw) {
+        var trimmed = raw.replace(/\s+$/, '');
+        out.push({ text: trimmed, start: offset, end: offset + trimmed.length, line: li });
+        offset += raw.length;
+      });
+    });
+    return out;
+  }
+
+  // 돌려주는 값: [{ type, start, end, sentence, word, reason, replacement, key }]
+  // keep: 사장님이 [그대로 두기]를 고른 열쇠 목록 (다시 표시하지 않는다)
+  function checkDraft(text, review, keep) {
+    keep = keep || [];
+    var reviewText = (review && review.text) || '';
+    var issues = [];
+    splitSentences(text || '').forEach(function (s) {
+      if (!s.text) return;
+      var quote = s.text.replace(/[.!?]+$/, '');
+      var add = function (type, word, reason, replacement) {
+        var key = type + '|' + s.text;
+        if (keep.indexOf(key) !== -1) return;
+        issues.push({ type: type, start: s.start, end: s.end, sentence: s.text, word: word,
+          reason: reason, replacement: replacement, key: key });
+      };
+      if (PROMISE_WORDS.test(s.text)) {
+        add('promise', null, "'" + quote + "'" + topicJosa(quote.replace(/['"]$/, '')) + ' 손님이 약속으로 읽을 수 있어요.', SAFE_SENTENCE);
+        return; // 같은 문장에 여러 표시를 겹치지 않는다
+      }
+      var personal = s.text.match(PERSONAL_WORDS);
+      if (personal) {
+        var cleaned = s.text;
+        personal.forEach(function (w) { cleaned = cleaned.replace(new RegExp(w.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&') + '\\s*(?:으로|로|에서|에|은|는|이|가)?\\s*'), ''); });
+        add('personal', personal[0], '전화번호·주소 같은 개인정보는 답글에 넣지 않아요.', cleaned.replace(/\s{2,}/g, ' ').trim() || SAFE_SENTENCE);
+        return;
+      }
+      for (var i = 0; i < FOOD_WORDS.length; i++) {
+        var food = FOOD_WORDS[i];
+        if (s.text.indexOf(food) !== -1 && reviewText.indexOf(food) === -1 &&
+            (review && review.nickname || '').indexOf(food) === -1) {
+          add('menu', food, "'" + food + "'" + topicJosa(food) + ' 리뷰에 없는 메뉴예요. 맞는지 확인해 주세요.', s.text.split(food).join('음식'));
+          return;
+        }
+      }
+      var nick = (review && review.nickname) || '';
+      var scan = nick ? s.text.split(nick).join(' ') : s.text; // 닉네임 속 낱말(예: 주말알바생)은 날짜가 아니다
+      var dates = (scan.match(DATE_WORDS) || []).filter(function (d) { return reviewText.indexOf(d) === -1; });
+      if (dates.length) {
+        var noDate = s.text;
+        dates.forEach(function (d) { noDate = noDate.replace(new RegExp(d.replace(/\s+/g, '\\s*') + '\\s*(?:부터|까지|에는|에|엔)?\\s*'), ''); });
+        add('date', dates[0], "'" + dates[0] + "'" + topicJosa(dates[0]) + ' 리뷰에 없는 날짜예요. 맞는지 확인해 주세요.', noDate.trim() || SAFE_SENTENCE);
+      }
+    });
+    return issues;
+  }
+
   // 같은 리뷰인지 판단하는 열쇠: 닉네임 + 띄어쓰기를 정리한 본문
   function reviewKey(review) {
     return review.nickname + '|' + review.text.replace(/\s+/g, ' ').trim();
@@ -425,7 +503,8 @@
 
   var api = {
     parseReviews: parseReviews, reviewKey: reviewKey, ocrLinesToText: ocrLinesToText,
-    classify: classify, sortByUrgency: sortByUrgency
+    classify: classify, sortByUrgency: sortByUrgency,
+    checkDraft: checkDraft, splitSentences: splitSentences
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RRARules = api;
