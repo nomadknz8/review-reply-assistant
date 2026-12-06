@@ -72,7 +72,7 @@
   }
 
   function cleanRest(s) {
-    return s.replace(/[·•‧ㆍ|,/*]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return s.replace(/[·•‧ㆍ|,/*]+/g, ' ').replace(/(^|\s)[.:;~\-]+(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
   }
 
   function looksLikeNickname(line) {
@@ -180,16 +180,55 @@
   // 글자 인식(js/ocr.js)이 돌려준 줄 목록을 붙여넣기 칸에 넣을 글로 바꾼다.
   // lines: [{ text, confidence(0~100), x0, x1 }] (화면 위에서 아래 순서)
   // 돌려주는 값: { text, reviews: 찾은 리뷰 수, lowConfidence: 흐릿하게 읽힌 줄 수 }
+  //
+  // 실제 배달 앱 캡처(2026-12-06 받음) 기준 화면 구성:
+  //   [프로필 사진] 닉네임 >                       ← 사진에서 엉뚱한 글자가 앞에 붙기도 함
+  //   평균 4.4 · 리뷰 44                          ← 손님 정보 (버림)
+  //   ★2.0 · 지난달 · 알뜰배달                    ← 별점 줄 (별 아이콘은 못 읽고, 구분점이 '.'으로 읽히거나 빠지기도 함)
+  //   본문 …
+  //   레드콤보 >                                   ← 메뉴 태그 (버림)
+  //   [가게 아이콘] 사장님 지난달 / 답글 …        ← 이미 달린 사장님 답글 (버림)
   var LOW_CONFIDENCE = 60;
-  var OCR_RATING = /([0-5]\.\d)\s*[·•ㆍ]/;             // "5.0ㆍ지난달" (별 아이콘은 글자로 못 읽음)
+  var OCR_NUMBER = /([0-5]\.\d)/;
+  var OCR_DELIVERY = /[\uAC00-\uD7A3A-Za-z0-9]*(?:배달|포장|픽업)/;
   var OCR_NOISE = [
     /^\d{1,2}:\d{2}(?!\d)/,                         // 휴대폰 상태 표시줄 시각 "9:41"
     /^리뷰\s*[\d,]+\s*개/,                           // "리뷰 23개" 같은 화면 제목
-    /^[^\s/]+\/\d+/                                   // 메뉴 태그 "반반치킨/1(...)"
+    /평균\s*[\d.]+/,                                 // 손님 정보 "평균 4.4 · 리뷰 44"
+    /^[^\s/]+\/\d+/                                  // 메뉴 태그 "반반치킨/1(...)"
   ];
-  var OWNER_REPLY = /^사장님\s*(?:답글|댓글)/;          // 이미 달린 사장님 답글
+  var MENU_CHIP = /^.{1,20}?\s*[>〉›]$/;            // 메뉴 태그 "레드콤보 >"
+  var CHEVRON_END = /[\s.·…]*[>〉›»]+[\s.·…]*$/;    // 닉네임 끝의 ">" 와 "…" 메뉴
 
   function isHangul(ch) { return /[\uAC00-\uD7A3]/.test(ch || ''); }
+
+  // 별점 줄: 0.0~5.0 숫자 뒤에 날짜나 배달 방식이 오는 줄 (손님 정보 "평균 4.4 · 리뷰 44"는 제외)
+  function parseOcrHeader(text) {
+    if (/평균|리뷰\s*\d/.test(text)) return null;
+    var m = text.match(OCR_NUMBER);
+    if (!m) return null;
+    var rest = text.slice(text.indexOf(m[0]) + m[0].length);
+    var date = null;
+    for (var i = 0; i < DATE_PATTERNS.length; i++) {
+      var d = rest.match(DATE_PATTERNS[i]);
+      if (d) { date = d[0].trim(); break; }
+    }
+    var delivery = rest.match(OCR_DELIVERY);
+    if (!date && !delivery && !/^\s*[·•ㆍ]/.test(rest)) return null;
+    return '* ' + m[1] + (date ? ' · ' + date : '') + (delivery ? ' · ' + delivery[0] : '');
+  }
+
+  // 사장님 답글 머리줄: 짧은 줄에 '사장님'이 있음 ("사장님 지난달", "1소; 사장님", "사장님 답글")
+  function isOwnerReplyStart(text) {
+    if (/^사장님\s*(?:답글|댓글)/.test(text)) return true;
+    return text.length <= 15 && /(?:^|[^\uAC00-\uD7A3])사장님(?:$|\s)/.test(text);
+  }
+
+  // 닉네임 줄 정리: 프로필 사진에서 나온 글자(큰 빈칸 앞)와 끝의 ">"·"…"를 뗀다
+  function cleanNickname(raw) {
+    var parts = String(raw).trim().split(/\s{2,}/);
+    return parts[parts.length - 1].replace(CHEVRON_END, '').trim();
+  }
 
   // 화면 폭 때문에 줄이 바뀐 곳은 이어 붙이고, 실제 줄바꿈은 남긴다
   function joinBodyLines(lines) {
@@ -209,19 +248,26 @@
 
   function ocrLinesToText(rawLines) {
     var lines = (rawLines || []).map(function (l) {
+      var raw = String(l.text || '').replace(/ㆍ/g, '·');
       return {
-        text: String(l.text || '').replace(/ㆍ/g, '·').replace(/\s+/g, ' ').trim(),
+        raw: raw,
+        text: raw.replace(/\s+/g, ' ').trim(),
         confidence: typeof l.confidence === 'number' ? l.confidence : 100,
         x0: l.x0 || 0,
         x1: l.x1 || 0
       };
     }).filter(function (l) {
-      if (l.text.length < 2) return false;
+      if (!l.text) return false;
+      if (l.text.length < 2 && !isHangul(l.text)) return false; // 한 글자 줄은 한글일 때만 (줄바꿈으로 남은 "판")
       return !OCR_NOISE.some(function (re) { return re.test(l.text); });
     });
 
     var headers = [];
-    lines.forEach(function (l, i) { if (OCR_RATING.test(l.text)) headers.push(i); });
+    var headerText = {};
+    lines.forEach(function (l, i) {
+      var h = parseOcrHeader(l.text);
+      if (h) { headers.push(i); headerText[i] = h; }
+    });
 
     // 별점 줄을 못 찾으면 읽은 글을 그대로 넘긴다 (사장님이 칸에서 정리)
     if (!headers.length) {
@@ -235,8 +281,8 @@
     // 리뷰 시작: 별점 줄 바로 앞 줄이 닉네임처럼 보이면 그 줄부터
     var starts = headers.map(function (h) {
       var prev = lines[h - 1];
-      var prevIsHeaderEnd = headers.indexOf(h - 1) !== -1;
-      return prev && !prevIsHeaderEnd && prev.text.length <= 20 && !/[.!?~…]$/.test(prev.text) ? h - 1 : h;
+      var prevIsHeader = headers.indexOf(h - 1) !== -1;
+      return prev && !prevIsHeader && prev.text.length <= 30 && !/[.!?~]$/.test(prev.text) ? h - 1 : h;
     });
 
     var blocks = [];
@@ -245,19 +291,21 @@
       var h = headers[k];
       var end = k + 1 < starts.length ? starts[k + 1] : lines.length;
       var out = [];
-      if (start < h) out.push(lines[start].text);
-
-      // 별점 줄: 앞쪽 깨진 별 아이콘 글자는 버리고 "* 5.0 · 지난달 · 한집배달" 형태로
-      var head = lines[h].text;
-      var m = head.match(OCR_RATING);
-      out.push('* ' + m[1] + ' ' + head.slice(head.indexOf(m[0]) + m[1].length).trim());
+      var counted = [lines[h]];
+      if (start < h) {
+        var nick = cleanNickname(lines[start].raw);
+        if (nick) { out.push(nick); counted.push(lines[start]); }
+      }
+      out.push(headerText[h]);
 
       var body = [];
       for (var i = h + 1; i < end; i++) {
-        if (OWNER_REPLY.test(lines[i].text)) break; // 사장님 답글부터는 리뷰가 아님
+        var t = lines[i].text;
+        if (body.length && isOwnerReplyStart(t)) break; // 사장님 답글부터는 리뷰가 아님
+        if (MENU_CHIP.test(t)) continue;                // 메뉴 태그
         body.push(lines[i]);
       }
-      [lines[start], lines[h]].concat(body).forEach(function (l) { if (l.confidence < LOW_CONFIDENCE) low++; });
+      counted.concat(body).forEach(function (l) { if (l.confidence < LOW_CONFIDENCE) low++; });
       var text = joinBodyLines(body);
       if (text) out.push(text);
       blocks.push(out.join('\n'));
