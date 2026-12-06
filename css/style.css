@@ -537,6 +537,23 @@ nav.stack { gap: var(--button-gap); }
 .draft-origin__text { white-space: pre-line; overflow-wrap: anywhere; }
 .draft-tools .btn--text { align-self: flex-start; padding: 0; }
 
+/* ---------- 복사 (5단계) ---------- */
+/* 복사한 리뷰: 목록 맨 아래, 바탕을 한 단계 낮춤 (글자 대비는 그대로) */
+.review-card--done { background: var(--surface-muted); box-shadow: none; }
+.done-sticker { gap: var(--space-xs); flex: none; background: var(--surface); }
+.done-sticker .badge__icon { color: var(--success); }
+/* "오늘 리뷰 다 정리했어요" */
+.done-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  font-weight: 700;
+}
+.done-card[hidden] { display: none; }
+.done-card .badge__icon { width: 1.5rem; height: 1.5rem; color: var(--success); }
+/* 복사 전에 확인할 것 */
+.draft-notice { font-weight: 700; }
+
 .review-card__stars { color: var(--text-primary); }
 .review-card__star  { color: var(--accent); }
 

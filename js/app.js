@@ -121,16 +121,26 @@
     return el('span', 'review-card__reason caption review-card__reason--' + c.badge, c.reason);
   }
 
+  // 복사한 리뷰 표시 (배지 자리)
+  var CHECK_ICON_DONE = '<svg class="badge__icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  function buildDoneSticker() {
+    var node = el('span', 'kind-sticker done-sticker label');
+    node.innerHTML = CHECK_ICON_DONE;
+    node.appendChild(el('span', '', '복사함'));
+    return node;
+  }
+
   function buildListCard(review, c) {
     var li = el('li');
-    var card = el('article', 'card review-card' + (c.badge ? ' review-card--' + c.badge : ''));
+    var card = el('article', 'card review-card' + (c.badge ? ' review-card--' + c.badge : '') +
+      (review.copiedAt ? ' review-card--done' : ''));
 
     var open = el('button', 'review-card__open');
     open.type = 'button';
     open.setAttribute('data-open-review', review.id);
     var head = el('span', 'review-card__head');
     head.appendChild(buildMeta(review));
-    var badge = buildBadge(c.badge);
+    var badge = review.copiedAt ? buildDoneSticker() : buildBadge(c.badge);
     if (badge) head.appendChild(badge);
     open.appendChild(head);
     var reason = buildReason(c);
@@ -171,10 +181,20 @@
   function renderHome() {
     list.textContent = '';
     // 급한 순: 급함 → 확인 필요 → 나머지 (rules.js sortByUrgency)
-    Rules.sortByUrgency(reviews).forEach(function (item) {
+    // 복사한 리뷰는 맨 아래로 (5단계)
+    var sorted = Rules.sortByUrgency(reviews);
+    var todo = sorted.filter(function (item) { return !item.review.copiedAt; });
+    var done = sorted.filter(function (item) { return item.review.copiedAt; });
+    todo.concat(done).forEach(function (item) {
       list.appendChild(buildListCard(item.review, item.classification));
     });
     var has = reviews.length > 0;
+    var allDone = document.querySelector('[data-slot="all-done"]');
+    allDone.hidden = !(has && todo.length === 0);
+    if (!allDone.hidden && !allDone.querySelector('svg')) {
+      allDone.innerHTML = CHECK_ICON_DONE;
+      allDone.appendChild(el('span', '', '오늘 리뷰 다 정리했어요'));
+    }
     listSection.hidden = !has;
     homeBody.classList.toggle('home--has-reviews', has);
   }
@@ -580,6 +600,7 @@
       // P-06: 초안을 만들지 않는다. [대응 방법 보기]는 6단계
       draftSlot.appendChild(el('p', 'body', '이 리뷰는 직접 확인이 필요해요'));
       draftSlot.appendChild(el('p', 'caption text-secondary', '협박·욕설·신고 같은 말이 있는 리뷰에는 AI가 답글 초안을 만들지 않아요.'));
+      updateCopyButton();
       return;
     }
 
@@ -601,6 +622,7 @@
     draftSlot.appendChild(head);
     draftSlot.appendChild(body);
     draftSlot.appendChild(tools);
+    updateCopyButton();
   }
 
   // 초안을 (다시) 만든다. 끝나면 바뀌기 전 초안을 되돌리기 목록에 넣는다
@@ -613,6 +635,7 @@
     var loading = el('p', 'body draft__loading', '답글을 만들고 있어요');
     loading.setAttribute('tabindex', '-1');
     draftSlot.appendChild(loading);
+    updateCopyButton();
     var hadFocus = document.activeElement && draftSlot.contains(document.activeElement) || before;
     if (hadFocus) loading.focus();
 
@@ -739,12 +762,114 @@
     btn.setAttribute('aria-expanded', box.hidden ? 'false' : 'true');
   }
 
+  // ----- 복사하기 (5단계, PRD P-02 · DESIGN.md 8번) -----
+  var copyButton = document.getElementById('copy-button');
+  var copyConfirmed = false; // '확인 필요' 리뷰에서 [확인하고 복사하기]를 한 번 눌렀는지 (D14)
+
+  // 하단 [복사하기]: 초안이 없거나 만드는 중이면 잠금, '확인 필요'면 [확인하고 복사하기]
+  function updateCopyButton() {
+    var review = findReview(currentReviewId);
+    var ready = !!(review && review.draft && review.draft.text) &&
+      !draftSlot.hasAttribute('aria-busy') && Rules.classify(review).kind !== '위험';
+    var check = !!review && Rules.classify(review).badge === 'check';
+    copyButton.disabled = !ready;
+    copyButton.textContent = check && !copyConfirmed ? '확인하고 복사하기' : '복사하기';
+  }
+
+  // 답글 칸 맨 위 안내 한 줄 (복사 전에 확인할 것)
+  function showDraftNotice(text) {
+    var notice = draftSlot.querySelector('.draft-notice');
+    if (!notice) {
+      notice = el('p', 'body draft-notice');
+      notice.setAttribute('role', 'status');
+      draftSlot.insertBefore(notice, draftSlot.firstChild);
+    }
+    notice.textContent = text;
+  }
+
+  // 고친 정도: 그대로 / 일부 고침 / 새로 씀 (PRD 3장 사용 기록, 9단계에서 요약)
+  function editLevel(draft) {
+    if (!draft.aiText || draft.text === draft.aiText) return 'as-is';
+    var words = function (t) { return t.replace(/[.,!?~]/g, ' ').split(/\s+/).filter(Boolean); };
+    var ai = words(draft.aiText);
+    var mine = words(draft.text);
+    var pool = ai.slice();
+    var kept = 0;
+    mine.forEach(function (w) { var i = pool.indexOf(w); if (i !== -1) { kept++; pool.splice(i, 1); } });
+    return kept / Math.max(ai.length, mine.length, 1) >= 0.5 ? 'partial' : 'rewritten';
+  }
+
+  // 클립보드에 쓰기. 막힌 브라우저에서는 예전 방법으로 한 번 더
+  function writeClipboard(text) {
+    var legacy = function () {
+      var box = document.createElement('textarea');
+      box.value = text;
+      box.setAttribute('readonly', '');
+      box.style.position = 'fixed';
+      box.style.top = '-1000px';
+      document.body.appendChild(box);
+      box.select();
+      box.setSelectionRange(0, text.length);
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      document.body.removeChild(box);
+      return ok ? Promise.resolve() : Promise.reject(new Error('copy blocked'));
+    };
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).catch(legacy);
+    }
+    return legacy();
+  }
+
+  function copyReply() {
+    var review = findReview(currentReviewId);
+    if (!review || !review.draft || copyButton.disabled) return;
+    var c = Rules.classify(review);
+    var d = review.draft;
+
+    // D14: '확인 필요' 리뷰는 한 번 더 읽게 한 뒤 복사
+    if (c.badge === 'check' && !copyConfirmed) {
+      copyConfirmed = true;
+      showDraftNotice('확인 필요 이유를 보고 답글을 한 번 더 읽어 주세요. 괜찮으면 [복사하기]를 눌러 주세요.');
+      draftSlot.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      updateCopyButton();
+      return;
+    }
+    if (!d.text.trim()) {
+      showDraftNotice('답글이 비어 있어요. [고치기]로 답글을 써 주세요.');
+      return;
+    }
+    // D15: 채울 자리가 남아 있으면 복사하지 않고 그 자리를 연다
+    var blank = d.text.indexOf(Drafts.BLANK);
+    if (blank !== -1) {
+      showDraftNotice('[여기에 답을 적어 주세요] 자리를 채워 주세요.');
+      draftSlot.scrollIntoView({ block: 'start' });
+      editDraft(blank, blank + Drafts.BLANK.length);
+      return;
+    }
+
+    var text = d.text;
+    writeClipboard(text).then(function () {
+      review.copiedAt = new Date().toISOString();
+      review.copiedText = text;
+      review.copyEdit = editLevel(d); // as-is · partial · rewritten
+      review.copyCount = (review.copyCount || 0) + 1;
+      Store.saveReviews(reviews);
+      var notice = draftSlot.querySelector('.draft-notice');
+      if (notice) notice.parentNode.removeChild(notice);
+      showToast('답글을 복사했어요. 배달앱 리뷰 화면에 붙여 넣어 주세요.', true);
+    }, function () {
+      showToast('복사하지 못했어요. 답글을 길게 눌러 직접 복사해 주세요.', false);
+    });
+  }
+
   function renderReview() {
     var review = findReview(currentReviewId);
     originalSlot.textContent = '';
     draftJob++;
     if (!review) return;
     kindPanelOpen = false;
+    copyConfirmed = false;
     var c = renderOriginal(review);
     renderDraft(review, c);
   }
@@ -788,6 +913,7 @@
     if (action === 'regenerate') regenerate();
     if (action === 'tone') toggleTone(target.getAttribute('data-tone'));
     if (action === 'undo-draft') undoDraft();
+    if (action === 'copy') copyReply();
     if (action === 'show-origin') toggleOrigin(target);
     if (action === 'edit-draft') {
       if (target.classList.contains('draft__text')) editFromTap(event.target);
