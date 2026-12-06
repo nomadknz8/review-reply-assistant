@@ -1,0 +1,30 @@
+# main에 올라오면 Firebase Hosting에 배포한다 (D27)
+# 배포 열쇠(FIREBASE_SERVICE_ACCOUNT_PROJECT_ID)는 `firebase init hosting:github`가 GitHub에 등록한다
+name: Deploy to Firebase Hosting
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      HAS_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_PROJECT_ID != '' }}
+    steps:
+      - name: 배포 열쇠 확인
+        if: env.HAS_KEY != 'true'
+        run: echo "::notice::배포 열쇠가 아직 없어서 배포를 건너뜁니다. firebase init hosting:github 를 먼저 실행해 주세요."
+      - uses: actions/checkout@v4
+        if: env.HAS_KEY == 'true'
+      - uses: FirebaseExtended/action-hosting-deploy@v0
+        if: env.HAS_KEY == 'true'
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_PROJECT_ID }}
+          channelId: live
+          projectId: PROJECT_ID

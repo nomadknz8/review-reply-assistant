@@ -245,3 +245,16 @@
 - 남은 일
   - 배포: Firebase Hosting (https라야 캡처 읽기·복사가 확실히 동작)
   - 11단계 Firestore·GA (계획·승인 먼저): 올릴 범위(가게 정보·사용 기록만, 리뷰 글 제외 등), GA엔 사건 종류와 숫자만, 동의 화면·법률 검토, Firebase 익명 로그인, 문서 고치기(project.md·PRD P-04·8단계 안내 문구 "서버로 보내지 않아요" 등)
+
+## 2026-12-06 — 배포 준비: Firebase Hosting
+- 결정: D27 GitHub Actions로 main에 올라오면 자동 배포 / D28 앱 파일만 공개(`index.html`·`css`·`js`·`vendor`), 맨 위 `.md` 기획 문서와 `.git`·`.github`는 올리지 않음 / D29 `index.html`·`css`·`js`는 열 때마다 새 버전 확인(no-cache), `vendor`(OCR 엔진·한국어 데이터)는 1주일 보관 / D30 Hosting은 파일만 내려주므로 8단계 안내 문구는 그대로 (11단계에서 고침)
+- 바꾼 것
+  - `firebase.json`: 공개 범위·캐시·보안 헤더(nosniff, no-referrer)
+  - `.firebaserc`, `.github/workflows/deploy.yml`: 프로젝트 ID 자리는 `PROJECT_ID` (ID를 받으면 채움). 배포 열쇠가 GitHub에 없으면 배포를 건너뛰고 안내만 남김
+- 확인한 것 (Firebase Hosting 에뮬레이터)
+  - 올라갈 파일 17개만 (기획 문서·설정 파일 제외)
+  - 캐시 헤더가 위 규칙대로 붙음
+  - 캡처 읽기(OCR) 시험 통과, 외부 서버 요청 없음
+- 남은 일
+  - 사장님: Firebase 프로젝트 만들기 → 프로젝트 ID 알려 주기 → PC에서 `firebase init hosting:github`로 배포 열쇠 등록
+  - 실제 주소(https)에서 휴대폰으로 화면·캡처 읽기·복사 확인
