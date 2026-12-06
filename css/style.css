@@ -473,6 +473,70 @@ nav.stack { gap: var(--button-gap); }
 }
 .chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
+/* ---------- 답글 고치기 · 말투 · 다시 만들기 (4단계) ---------- */
+/* 초안 보기: 누르면 고치기 창 (DESIGN.md 6번) */
+.draft__text[role="button"] { cursor: text; border-radius: var(--radius-sm); }
+.draft__text[role="button"]:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; }
+.draft__sentence { border-radius: 4px; }
+@media (hover: hover) {
+  .draft__sentence:hover { background: var(--primary-soft); }
+}
+.draft__editor {
+  font-size: 1.25rem;          /* body-lg 20px */
+  line-height: 1.6;
+  resize: none;
+  overflow: hidden;
+}
+.draft__count { margin-top: var(--space-xs); text-align: right; }
+
+/* 말투 칩: 가로 한 줄, 넘치면 옆으로 밀어 보기 (DESIGN.md 5번) */
+.tone-chips {
+  display: flex;
+  gap: var(--button-gap);
+  overflow-x: auto;
+  padding: 2px;                /* 초점 테두리가 잘리지 않게 */
+  margin: -2px;
+  scrollbar-width: none;
+}
+.tone-chips::-webkit-scrollbar { display: none; }
+.tone-chips .chip { flex: none; white-space: nowrap; }
+.chip[aria-pressed="true"] {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+/* [고치기] [다시 만들기] [되돌리기]: 12px 간격, 좁으면 줄바꿈 */
+.draft-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--button-gap);
+}
+.draft-actions .btn { flex: 1 1 auto; width: auto; }
+
+/* 잠긴 버튼·칩 (고친 답글, 다시 만들기 3번 뒤) */
+.btn:disabled, .chip:disabled {
+  background: var(--surface-muted);
+  border-color: var(--border);
+  color: var(--text-secondary);
+  cursor: not-allowed;
+}
+.chip:disabled { opacity: 0.55; border-style: dashed; border-color: var(--text-secondary); }
+
+/* [원문 보기]로 펼치는 AI가 처음 쓴 초안 */
+.draft-origin {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-lg);
+  border-radius: var(--radius-md);
+  background: var(--background);
+  border: 1px solid var(--border);
+}
+.draft-origin[hidden] { display: none; }
+.draft-origin__text { white-space: pre-line; overflow-wrap: anywhere; }
+.draft-tools .btn--text { align-self: flex-start; padding: 0; }
+
 .review-card__stars { color: var(--text-primary); }
 .review-card__star  { color: var(--accent); }
 

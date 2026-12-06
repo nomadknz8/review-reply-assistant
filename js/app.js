@@ -433,30 +433,145 @@
     // 사장님이 아직 고치지 않은 초안은 고른 종류에 맞게 다시 만든다
     if (changed && (!review.draft || !review.draft.edited)) {
       review.draft = null;
+      review.draftHistory = []; // 다른 종류의 초안으로는 되돌리지 않는다
       Store.saveReviews(reviews);
       renderDraft(review, c);
     }
   }
 
-  // 초안 글: 줄바꿈은 그대로, [여기에 답을 적어 주세요] 자리는 눈에 띄게
-  function buildDraftText(text) {
-    var p = el('p', 'draft__text body-lg');
-    text.split(Drafts.BLANK).forEach(function (part, i) {
-      if (i > 0) p.appendChild(el('span', 'draft__blank', Drafts.BLANK));
-      if (part) p.appendChild(document.createTextNode(part));
-    });
-    return p;
+  // ---------- 답글 초안 (3단계) · 고치기 · 말투 · 다시 만들기 · 되돌리기 (4단계) ----------
+  var REGEN_LIMIT = 3;    // (예시) PRD P-05 다시 만들기 3번까지
+  var HISTORY_LIMIT = 10; // (예시) 되돌리기로 돌아갈 수 있는 단계 수
+  var TONES = [
+    { key: 'short', name: '더 짧게' },
+    { key: 'polite', name: '더 정중하게' },
+    { key: 'noApology', name: '사과 빼고' }
+  ];
+  var editing = null; // 고치는 중이면 { reviewId, before(고치기 전 초안), pushed }
+
+  function copyDraft(d) { return JSON.parse(JSON.stringify(d)); }
+
+  // 바꾸기 전 상태를 되돌리기 목록에 넣는다
+  function remember(review, before) {
+    if (!before || !before.text) return;
+    review.draftHistory = (review.draftHistory || []).concat([copyDraft(before)]).slice(-HISTORY_LIMIT);
   }
 
-  function buildDraftLabel() {
+  // 초안 보기: 문장마다 나눠서, 누른 문장이 선택된 채로 고치기 창이 열린다 (US-05)
+  function buildDraftView(text) {
+    var view = el('div', 'draft__text body-lg');
+    view.setAttribute('role', 'button');
+    view.setAttribute('tabindex', '0');
+    view.setAttribute('data-action', 'edit-draft');
+    view.setAttribute('aria-describedby', 'draft-edit-hint');
+    var offset = 0;
+    text.split('\n').forEach(function (line, li) {
+      if (li > 0) { view.appendChild(document.createTextNode('\n')); offset += 1; }
+      (line.match(/[^.!?]+[.!?]*\s*|[.!?]+\s*/g) || []).forEach(function (sentence) {
+        var span = el('span', 'draft__sentence');
+        span.setAttribute('data-start', offset);
+        span.setAttribute('data-end', offset + sentence.replace(/\s+$/, '').length);
+        // [여기에 답을 적어 주세요] 자리는 눈에 띄게
+        sentence.split(Drafts.BLANK).forEach(function (part, i) {
+          if (i > 0) span.appendChild(el('span', 'draft__blank', Drafts.BLANK));
+          if (part) span.appendChild(document.createTextNode(part));
+        });
+        view.appendChild(span);
+        offset += sentence.length;
+      });
+    });
+    return view;
+  }
+
+  function buildDraftLabel(edited) {
     var label = el('span', 'draft-label label');
-    label.innerHTML = PENCIL_ICON;
-    label.appendChild(el('span', '', 'AI가 쓴 초안'));
+    label.innerHTML = edited ? CHECK_SMALL : PENCIL_ICON;
+    label.appendChild(el('span', '', edited ? '내가 고친 답글' : 'AI가 쓴 초안'));
     return label;
+  }
+
+  function button(className, text, action) {
+    var b = el('button', className, text);
+    b.type = 'button';
+    b.setAttribute('data-action', action);
+    return b;
+  }
+
+  // 답글 칸 위쪽: 라벨과 안내 문구 (고치는 중에도 바로 바뀐다)
+  function renderDraftHead(review, head) {
+    var d = review.draft;
+    head.textContent = '';
+    if (d.source === 'fallback' && !d.edited) {
+      head.appendChild(el('p', 'body', '답글을 만드는 데 시간이 걸리고 있어요. 기본 답글 틀을 먼저 보여 드릴게요'));
+    }
+    head.appendChild(buildDraftLabel(d.edited));
+    head.appendChild(el('p', 'caption text-secondary', d.edited
+      ? '내가 고친 답글이에요. 확인하고 올려 주세요'
+      : 'AI가 쓴 초안이에요. 확인하고 올려 주세요'));
+  }
+
+  // 답글 칸 아래쪽: 원문 보기 · 말투 칩 · 안내 · [고치기] [다시 만들기] [되돌리기]
+  function renderDraftTools(review, c, tools) {
+    var d = review.draft;
+    var used = review.regenCount || 0;
+    tools.textContent = '';
+
+    // [원문 보기]: 고친 답글에서 AI가 처음 쓴 초안을 접었다 펴서 보여 준다 (D13)
+    if (d.edited && d.aiText) {
+      var origin = button('btn btn--text', '원문 보기', 'show-origin');
+      origin.setAttribute('aria-expanded', 'false');
+      origin.setAttribute('aria-controls', 'draft-origin');
+      tools.appendChild(origin);
+      var box = el('div', 'draft-origin');
+      box.id = 'draft-origin';
+      box.hidden = true;
+      box.appendChild(el('p', 'label text-secondary', 'AI가 처음 쓴 초안'));
+      box.appendChild(el('p', 'body draft-origin__text', d.aiText));
+      tools.appendChild(box);
+    }
+
+    // 말투 칩 (DESIGN.md 5번): 함께 켤 수 있다 (D12). 기본 틀에는 없음
+    if (d.source !== 'fallback') {
+      var group = el('div', 'tone-chips');
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', '말투');
+      TONES.forEach(function (t) {
+        if (t.key === 'noApology' && !(d.tone && d.tone.noApology) &&
+            !Drafts.hasApology(review, c.kind, { attempt: d.attempt })) return;
+        var on = !!(d.tone && d.tone[t.key]);
+        var chip = button('chip label', '', 'tone');
+        chip.setAttribute('data-tone', t.key);
+        chip.setAttribute('aria-pressed', on ? 'true' : 'false');
+        if (on) chip.innerHTML = CHECK_SMALL;
+        chip.appendChild(el('span', '', t.name));
+        chip.disabled = d.edited;
+        group.appendChild(chip);
+      });
+      tools.appendChild(group);
+    }
+
+    // 고친 답글은 AI가 바꾸지 않는다 (US-05, D11)
+    if (d.edited) {
+      tools.appendChild(el('p', 'caption text-secondary', '고친 답글은 AI가 바꾸지 않아요. AI 초안으로 돌아가려면 [되돌리기]를 눌러 주세요.'));
+    }
+    if (used >= REGEN_LIMIT) {
+      tools.appendChild(el('p', 'body', '다시 만들기는 3번까지예요. 직접 고쳐 보시겠어요?'));
+    }
+
+    var actions = el('div', 'draft-actions');
+    actions.appendChild(button('btn btn--secondary', '고치기', 'edit-draft'));
+    var regen = button('btn btn--secondary', '다시 만들기', 'regenerate');
+    regen.disabled = d.edited || used >= REGEN_LIMIT;
+    actions.appendChild(regen);
+    if (review.draftHistory && review.draftHistory.length) {
+      actions.appendChild(button('btn btn--secondary', '되돌리기', 'undo-draft'));
+    }
+    tools.appendChild(actions);
   }
 
   // 답글 칸: 만드는 중 / 초안 / 기본 틀(늦거나 실패) / 위험 리뷰라 만들지 않음
   function renderDraft(review, c) {
+    editing = null;
     draftSlot.textContent = '';
     draftSlot.className = 'card stack-sm';
     draftSlot.removeAttribute('aria-busy');
@@ -469,50 +584,159 @@
     }
 
     var d = review.draft;
-    if (d && d.kind === c.kind) {
-      if (d.source === 'fallback') {
-        draftSlot.appendChild(el('p', 'body', '답글을 만드는 데 시간이 걸리고 있어요. 기본 답글 틀을 먼저 보여 드릴게요'));
-      }
-      draftSlot.appendChild(buildDraftLabel());
-      draftSlot.appendChild(el('p', 'caption text-secondary', 'AI가 쓴 초안이에요. 확인하고 올려 주세요'));
-      draftSlot.appendChild(buildDraftText(d.text));
-      if (d.source === 'fallback') {
-        var retry = el('button', 'btn btn--secondary', '다시 만들기');
-        retry.type = 'button';
-        retry.setAttribute('data-action', 'regenerate');
-        draftSlot.appendChild(retry);
-      }
+    if (!d || !d.text || d.kind !== c.kind) {
+      generateDraft(review, c, { attempt: (d && d.attempt) || 0, tone: (d && d.tone) || {} }, null);
       return;
     }
 
-    // 아직 없으면 만든다
+    var head = el('div', 'stack-sm draft-head');
+    var body = el('div', 'draft__body');
+    var tools = el('div', 'stack-sm draft-tools');
+    renderDraftHead(review, head);
+    body.appendChild(buildDraftView(d.text));
+    var hint = el('span', 'visually-hidden', '누르면 고칠 수 있어요');
+    hint.id = 'draft-edit-hint';
+    body.appendChild(hint);
+    renderDraftTools(review, c, tools);
+    draftSlot.appendChild(head);
+    draftSlot.appendChild(body);
+    draftSlot.appendChild(tools);
+  }
+
+  // 초안을 (다시) 만든다. 끝나면 바뀌기 전 초안을 되돌리기 목록에 넣는다
+  function generateDraft(review, c, spec, before) {
     var job = ++draftJob;
+    editing = null;
+    draftSlot.textContent = '';
+    draftSlot.className = 'card stack-sm';
     draftSlot.setAttribute('aria-busy', 'true');
-    draftSlot.appendChild(el('p', 'body draft__loading', '답글을 만들고 있어요'));
-    var attempt = (d && d.attempt) || 0;
-    Drafts.generate(review, c.kind, { attempt: attempt }).then(function (text) {
+    var loading = el('p', 'body draft__loading', '답글을 만들고 있어요');
+    loading.setAttribute('tabindex', '-1');
+    draftSlot.appendChild(loading);
+    var hadFocus = document.activeElement && draftSlot.contains(document.activeElement) || before;
+    if (hadFocus) loading.focus();
+
+    Drafts.generate(review, c.kind, { attempt: spec.attempt, tone: spec.tone }).then(function (text) {
       return { text: text, source: 'ai' };
     }, function () {
       return { text: Drafts.fallback(review), source: 'fallback' };
     }).then(function (result) {
-      if (job !== draftJob) return; // 그사이 다른 리뷰로 갔거나 다시 만들기를 눌렀다
+      if (job !== draftJob) return; // 그사이 다른 리뷰로 갔거나 다시 눌렀다
+      remember(review, before);
       review.draft = {
-        text: result.text, source: result.source, kind: c.kind,
-        attempt: attempt, edited: false, createdAt: new Date().toISOString()
+        text: result.text, aiText: result.text, source: result.source, kind: c.kind,
+        attempt: spec.attempt, tone: spec.tone, edited: false, createdAt: new Date().toISOString()
       };
       Store.saveReviews(reviews);
-      if (currentReviewId === review.id) renderDraft(review, c);
+      if (currentReviewId !== review.id) return;
+      renderDraft(review, c);
+      if (hadFocus && spec.focus) {
+        var target = draftSlot.querySelector(spec.focus);
+        if (target && !target.disabled) target.focus();
+        else { var t = draftSlot.querySelector('.draft__text'); if (t) t.focus(); }
+      }
     });
   }
 
   function regenerate() {
     var review = findReview(currentReviewId);
     if (!review) return;
-    var attempt = ((review.draft && review.draft.attempt) || 0) + 1; // 4단계에서 3번(예시) 제한을 더한다
-    review.draft = { attempt: attempt, kind: null };
+    var d = review.draft || {};
+    if (d.edited || (review.regenCount || 0) >= REGEN_LIMIT) return;
+    review.regenCount = (review.regenCount || 0) + 1; // 실패 뒤 다시 만들기도 센다
+    Store.saveReviews(reviews);
+    generateDraft(review, Rules.classify(review),
+      { attempt: (d.attempt || 0) + 1, tone: d.tone || {}, focus: '[data-action="regenerate"]' },
+      d.text ? d : null);
+  }
+
+  function toggleTone(key) {
+    var review = findReview(currentReviewId);
+    if (!review || !review.draft || review.draft.edited) return;
+    var d = review.draft;
+    var tone = Object.assign({}, d.tone || {});
+    tone[key] = !tone[key];
+    generateDraft(review, Rules.classify(review),
+      { attempt: d.attempt || 0, tone: tone, focus: '[data-tone="' + key + '"]' }, d);
+  }
+
+  function undoDraft() {
+    var review = findReview(currentReviewId);
+    if (!review || !review.draftHistory || !review.draftHistory.length) return;
+    draftJob++; // 만드는 중이던 초안은 버린다
+    review.draft = review.draftHistory.pop();
+    Store.saveReviews(reviews);
     renderDraft(review, Rules.classify(review));
-    var busy = draftSlot.querySelector('.draft__loading');
-    if (busy) { busy.setAttribute('tabindex', '-1'); busy.focus(); }
+    var again = draftSlot.querySelector('[data-action="undo-draft"]');
+    (again || draftSlot.querySelector('.draft__text')).focus();
+    showToast('되돌렸어요.', true);
+  }
+
+  // ----- 고치기 (DESIGN.md 6번 초안 편집창) -----
+  function editDraft(selStart, selEnd) {
+    var review = findReview(currentReviewId);
+    var body = draftSlot.querySelector('.draft__body');
+    if (!review || !review.draft || !body || editing) return;
+    var d = review.draft;
+    editing = { reviewId: review.id, before: copyDraft(d), pushed: false };
+
+    var label = el('label', 'visually-hidden', '답글 고치기');
+    label.setAttribute('for', 'draft-editor');
+    var box = el('textarea', 'field draft__editor body-lg');
+    box.id = 'draft-editor';
+    box.value = d.text;
+    var count = el('p', 'caption text-secondary draft__count');
+    count.setAttribute('aria-live', 'polite');
+    body.textContent = '';
+    body.appendChild(label);
+    body.appendChild(box);
+    body.appendChild(count);
+
+    var fit = function () { box.style.height = 'auto'; box.style.height = box.scrollHeight + 2 + 'px'; };
+    var showCount = function () { count.textContent = box.value.length + '자'; };
+    showCount();
+    fit();
+    box.focus();
+    var end = box.value.length;
+    var s = selStart === undefined ? end : Math.min(selStart, end);
+    var e = selEnd === undefined ? end : Math.min(selEnd, end);
+    box.setSelectionRange(s, e);
+
+    box.addEventListener('input', function () {
+      if (!editing) return;
+      if (!editing.pushed) { remember(review, editing.before); editing.pushed = true; }
+      d.text = box.value;
+      d.edited = d.text !== d.aiText;
+      Store.saveReviews(reviews);
+      fit();
+      showCount();
+      // 라벨·잠금·되돌리기를 바로 바꾼다 (입력창은 그대로)
+      renderDraftHead(review, draftSlot.querySelector('.draft-head'));
+      renderDraftTools(review, Rules.classify(review), draftSlot.querySelector('.draft-tools'));
+    });
+    box.addEventListener('blur', function () {
+      if (!editing) return;
+      editing = null;
+      body.textContent = '';
+      body.appendChild(buildDraftView(review.draft.text));
+      var hint = el('span', 'visually-hidden', '누르면 고칠 수 있어요');
+      hint.id = 'draft-edit-hint';
+      body.appendChild(hint);
+    });
+  }
+
+  // 누른 문장을 찾아 그 문장이 선택된 채로 고치기 창을 연다
+  function editFromTap(target) {
+    var sentence = target.closest('.draft__sentence');
+    if (sentence) editDraft(+sentence.getAttribute('data-start'), +sentence.getAttribute('data-end'));
+    else editDraft();
+  }
+
+  function toggleOrigin(btn) {
+    var box = document.getElementById('draft-origin');
+    if (!box) return;
+    box.hidden = !box.hidden;
+    btn.setAttribute('aria-expanded', box.hidden ? 'false' : 'true');
   }
 
   function renderReview() {
@@ -562,6 +786,13 @@
     if (action === 'toggle-kind') toggleKindPanel();
     if (action === 'pick-kind') pickKind(target.getAttribute('data-kind'));
     if (action === 'regenerate') regenerate();
+    if (action === 'tone') toggleTone(target.getAttribute('data-tone'));
+    if (action === 'undo-draft') undoDraft();
+    if (action === 'show-origin') toggleOrigin(target);
+    if (action === 'edit-draft') {
+      if (target.classList.contains('draft__text')) editFromTap(event.target);
+      else editDraft();
+    }
     if (action === 'capture' && !captureBusy) captureInput.click();
     if (action === 'expand') {
       var text = target.closest('.review-card').querySelector('.review-card__text');
@@ -573,6 +804,15 @@
       Store.markStarted();
       history.replaceState({ screen: 'home' }, '');
       show('home');
+    }
+  });
+
+  // 초안 보기(role=button)는 Enter·Space로도 고치기 창을 연다
+  document.addEventListener('keydown', function (event) {
+    var view = event.target.closest && event.target.closest('.draft__text[data-action="edit-draft"]');
+    if (view && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault();
+      editDraft();
     }
   });
 
