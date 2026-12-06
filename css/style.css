@@ -358,6 +358,57 @@ nav.stack { gap: var(--button-gap); }
 .review-kind__head { display: flex; align-items: center; }
 .stack-sm > .btn { align-self: stretch; }
 
+/* 'AI가 쓴 초안' 라벨 (DESIGN.md Components 2). 누를 수 없는 표시용 */
+.draft-label {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--draft-label-bg);
+  color: var(--draft-label-text);
+  border: 1px solid var(--draft-label-border);
+}
+.draft__text { white-space: pre-line; overflow-wrap: anywhere; }
+/* 사장님이 채울 자리 */
+.draft__blank {
+  padding: 0 var(--space-xs);
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+  border: 1px dashed var(--text-secondary);
+  color: var(--text-secondary);
+}
+
+/* 종류 고르기 칩 (DESIGN.md Components 5 칩 모양) */
+.kind-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--button-gap);
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: var(--touch-target-min);
+  min-width: var(--touch-target-min);
+  padding: 0 var(--space-lg);
+  border-radius: var(--radius-pill);
+  border: 1.5px solid transparent;
+  background: var(--surface-muted);
+  color: var(--text-primary);
+  font-family: inherit;
+  letter-spacing: var(--letter-spacing);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.chip[aria-checked="true"] {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
 .review-card__stars { color: var(--text-primary); }
 .review-card__star  { color: var(--accent); }
 

@@ -344,7 +344,7 @@
 
   // 리뷰 하나를 분류한다.
   // 돌려주는 값: { kind: 칭찬|불만|문의|위험, badge: 'urgent'|'check'|null, reason: 이유 한 줄|null, confused: AI가 헷갈렸는지 }
-  // 사장님이 [급함으로 옮기기]를 누른 리뷰(ownerUrgent)는 규칙보다 사장님 결정을 따른다.
+  // 사장님이 [급함으로 옮기기]를 누른 리뷰(ownerUrgent)와 직접 고른 종류(ownerKind)는 규칙보다 사장님 결정을 따른다.
   function classify(review) {
     var text = review.text || '';
     var stars = (review.stars === null || review.stars === undefined) ? null : review.stars;
@@ -371,6 +371,13 @@
     else if (stars !== null && stars >= HIGH_MIN_STARS) kind = '칭찬';
     else if (neg > 0) kind = '불만';   // 칭찬과 불만이 섞인 3점대 리뷰는 불만 쪽으로 본다
     else kind = '칭찬';
+
+    // 사장님이 고른 종류(3단계, 예외 ①)는 규칙보다 우선
+    var KINDS = ['칭찬', '불만', '문의', '위험'];
+    if (KINDS.indexOf(review.ownerKind) !== -1) {
+      kind = review.ownerKind;
+      if (kind === '위험' && !risk) { risk = true; topicReason = RISK_REASON; }
+    }
 
     var badge = null;
     var reason = null;

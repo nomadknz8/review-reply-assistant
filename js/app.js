@@ -306,24 +306,54 @@
   });
 
   // ---------- 리뷰 보기 ----------
+  var Drafts = window.RRADrafts;
   var originalSlot = document.querySelector('[data-slot="review-original"]');
   var kindSlot = document.querySelector('[data-slot="review-kind"]');
+  var draftSlot = document.querySelector('[data-slot="draft"]');
+  var KINDS = ['칭찬', '불만', '문의', '위험'];
+  var PENCIL_ICON = '<svg class="badge__icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>';
+  var CHECK_SMALL = '<svg class="badge__icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  var draftJob = 0; // 화면을 떠나거나 다시 만들면 앞선 생성 결과는 버린다
 
-  // 어떤 리뷰인지: 배지와 이유, 그리고 [급함으로 옮기기] (PRD 5장 예외 표)
-  // 내용 분류(칭찬·불만·문의·위험)를 보여 주고 사장님이 고르는 것은 3단계에서 더한다
+  // 어떤 리뷰인지: 종류, 배지와 이유, [급함으로 옮기기], 헷갈린 리뷰는 종류 고르기 (PRD 5장 예외 ①)
   function renderKind(review) {
     var c = Rules.classify(review);
     kindSlot.textContent = '';
     kindSlot.className = 'card stack-sm';
+
+    kindSlot.appendChild(el('p', 'body-lg review-kind__name', c.kind + ' 리뷰'));
     var head = el('div', 'review-kind__head');
     var badge = buildBadge(c.badge);
     if (badge) head.appendChild(badge);
-    else head.appendChild(el('span', 'label', '급한 리뷰는 아니에요'));
+    else head.appendChild(el('span', 'label text-secondary', '급한 리뷰는 아니에요'));
     kindSlot.appendChild(head);
 
-    if (c.confused && c.badge === 'check') kindSlot.appendChild(el('p', 'body', 'AI가 헷갈린 리뷰예요'));
     if (c.reason) kindSlot.appendChild(el('p', 'caption review-card__reason review-card__reason--' + c.badge, c.reason));
     if (review.ownerUrgent) kindSlot.appendChild(el('p', 'caption text-secondary', '사장님이 급함으로 옮긴 리뷰예요'));
+
+    if (c.confused || review.ownerKind) {
+      var ask = el('p', 'body', review.ownerKind
+        ? '사장님이 고른 종류예요. 바꾸려면 다시 골라 주세요'
+        : 'AI가 헷갈린 리뷰예요. 어떤 리뷰인지 골라 주세요');
+      ask.id = 'kind-ask';
+      kindSlot.appendChild(ask);
+      var group = el('div', 'kind-chips');
+      group.setAttribute('role', 'radiogroup');
+      group.setAttribute('aria-labelledby', 'kind-ask');
+      KINDS.forEach(function (k) {
+        var chip = el('button', 'chip label');
+        chip.type = 'button';
+        chip.setAttribute('role', 'radio');
+        var on = review.ownerKind === k;
+        chip.setAttribute('aria-checked', on ? 'true' : 'false');
+        chip.setAttribute('data-action', 'pick-kind');
+        chip.setAttribute('data-kind', k);
+        if (on) chip.innerHTML = CHECK_SMALL;
+        chip.appendChild(el('span', '', k));
+        group.appendChild(chip);
+      });
+      kindSlot.appendChild(group);
+    }
 
     if (c.badge !== 'urgent') {
       var move = el('button', 'btn btn--secondary', '급함으로 옮기기');
@@ -331,13 +361,14 @@
       move.setAttribute('data-action', 'move-urgent');
       kindSlot.appendChild(move);
     }
+    return c;
   }
 
   function moveToUrgent() {
     var review = findReview(currentReviewId);
     if (!review || review.ownerUrgent) return;
     review.ownerUrgent = true;
-    review.movedUrgentAt = new Date().toISOString(); // 8단계 사용 기록에서 옮긴 횟수를 셀 때 쓴다
+    review.movedUrgentAt = new Date().toISOString(); // 9단계 사용 기록에서 옮긴 횟수를 셀 때 쓴다
     Store.saveReviews(reviews);
     renderKind(review);
     // 누른 버튼이 사라지므로 초점을 새 배지로 옮긴다
@@ -347,13 +378,108 @@
     showToast('급함으로 옮겼어요. 목록 맨 위에 보여요.', true);
   }
 
+  function pickKind(kind) {
+    var review = findReview(currentReviewId);
+    if (!review || KINDS.indexOf(kind) === -1 || review.ownerKind === kind) return;
+    review.ownerKind = kind;
+    Store.saveReviews(reviews);
+    var c = renderKind(review);
+    var chip = kindSlot.querySelector('[data-kind="' + kind + '"]');
+    if (chip) chip.focus();
+    // 사장님이 아직 고치지 않은 초안은 고른 종류에 맞게 다시 만든다
+    if (!review.draft || !review.draft.edited) {
+      review.draft = null;
+      Store.saveReviews(reviews);
+      renderDraft(review, c);
+    }
+  }
+
+  // 초안 글: 줄바꿈은 그대로, [여기에 답을 적어 주세요] 자리는 눈에 띄게
+  function buildDraftText(text) {
+    var p = el('p', 'draft__text body-lg');
+    text.split(Drafts.BLANK).forEach(function (part, i) {
+      if (i > 0) p.appendChild(el('span', 'draft__blank', Drafts.BLANK));
+      if (part) p.appendChild(document.createTextNode(part));
+    });
+    return p;
+  }
+
+  function buildDraftLabel() {
+    var label = el('span', 'draft-label label');
+    label.innerHTML = PENCIL_ICON;
+    label.appendChild(el('span', '', 'AI가 쓴 초안'));
+    return label;
+  }
+
+  // 답글 칸: 만드는 중 / 초안 / 기본 틀(늦거나 실패) / 위험 리뷰라 만들지 않음
+  function renderDraft(review, c) {
+    draftSlot.textContent = '';
+    draftSlot.className = 'card stack-sm';
+    draftSlot.removeAttribute('aria-busy');
+
+    if (c.kind === '위험') {
+      // P-06: 초안을 만들지 않는다. [대응 방법 보기]는 6단계
+      draftSlot.appendChild(el('p', 'body', '이 리뷰는 직접 확인이 필요해요'));
+      draftSlot.appendChild(el('p', 'caption text-secondary', '협박·욕설·신고 같은 말이 있는 리뷰에는 AI가 답글 초안을 만들지 않아요.'));
+      return;
+    }
+
+    var d = review.draft;
+    if (d && d.kind === c.kind) {
+      if (d.source === 'fallback') {
+        draftSlot.appendChild(el('p', 'body', '답글을 만드는 데 시간이 걸리고 있어요. 기본 답글 틀을 먼저 보여 드릴게요'));
+      }
+      draftSlot.appendChild(buildDraftLabel());
+      draftSlot.appendChild(el('p', 'caption text-secondary', 'AI가 쓴 초안이에요. 확인하고 올려 주세요'));
+      draftSlot.appendChild(buildDraftText(d.text));
+      if (d.source === 'fallback') {
+        var retry = el('button', 'btn btn--secondary', '다시 만들기');
+        retry.type = 'button';
+        retry.setAttribute('data-action', 'regenerate');
+        draftSlot.appendChild(retry);
+      }
+      return;
+    }
+
+    // 아직 없으면 만든다
+    var job = ++draftJob;
+    draftSlot.setAttribute('aria-busy', 'true');
+    draftSlot.appendChild(el('p', 'body draft__loading', '답글을 만들고 있어요'));
+    var attempt = (d && d.attempt) || 0;
+    Drafts.generate(review, c.kind, { attempt: attempt }).then(function (text) {
+      return { text: text, source: 'ai' };
+    }, function () {
+      return { text: Drafts.fallback(review), source: 'fallback' };
+    }).then(function (result) {
+      if (job !== draftJob) return; // 그사이 다른 리뷰로 갔거나 다시 만들기를 눌렀다
+      review.draft = {
+        text: result.text, source: result.source, kind: c.kind,
+        attempt: attempt, edited: false, createdAt: new Date().toISOString()
+      };
+      Store.saveReviews(reviews);
+      if (currentReviewId === review.id) renderDraft(review, c);
+    });
+  }
+
+  function regenerate() {
+    var review = findReview(currentReviewId);
+    if (!review) return;
+    var attempt = ((review.draft && review.draft.attempt) || 0) + 1; // 4단계에서 3번(예시) 제한을 더한다
+    review.draft = { attempt: attempt, kind: null };
+    renderDraft(review, Rules.classify(review));
+    var busy = draftSlot.querySelector('.draft__loading');
+    if (busy) { busy.setAttribute('tabindex', '-1'); busy.focus(); }
+  }
+
   function renderReview() {
     var review = findReview(currentReviewId);
     originalSlot.textContent = '';
+    draftJob++;
     if (!review) return;
-    renderKind(review);
+    var c = renderKind(review);
     originalSlot.appendChild(buildMeta(review));
     originalSlot.appendChild(el('p', 'review-card__text body', review.text));
+    renderDraft(review, c);
   }
 
   // ---------- 토스트 (DESIGN.md Components 8) ----------
@@ -390,6 +516,8 @@
     if (action === 'back') back();
     if (action === 'import') importReviews();
     if (action === 'move-urgent') moveToUrgent();
+    if (action === 'pick-kind') pickKind(target.getAttribute('data-kind'));
+    if (action === 'regenerate') regenerate();
     if (action === 'capture' && !captureBusy) captureInput.click();
     if (action === 'expand') {
       var text = target.closest('.review-card').querySelector('.review-card__text');
