@@ -308,35 +308,54 @@
   // ---------- 리뷰 보기 ----------
   var Drafts = window.RRADrafts;
   var originalSlot = document.querySelector('[data-slot="review-original"]');
-  var kindSlot = document.querySelector('[data-slot="review-kind"]');
   var draftSlot = document.querySelector('[data-slot="draft"]');
   var KINDS = ['칭찬', '불만', '문의', '위험'];
   var PENCIL_ICON = '<svg class="badge__icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>';
   var CHECK_SMALL = '<svg class="badge__icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
   var draftJob = 0; // 화면을 떠나거나 다시 만들면 앞선 생성 결과는 버린다
 
-  // 어떤 리뷰인지: 종류, 배지와 이유, [급함으로 옮기기], 헷갈린 리뷰는 종류 고르기 (PRD 5장 예외 ①)
-  function renderKind(review) {
-    var c = Rules.classify(review);
-    kindSlot.textContent = '';
-    kindSlot.className = 'card stack-sm';
+  var CHEVRON_ICON = '<svg class="badge__icon badge-toggle__chevron" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
+  var kindPanelOpen = false; // [확인 필요] 아코디언이 열려 있는지 (리뷰를 새로 열면 닫힘)
 
-    kindSlot.appendChild(el('p', 'body-lg review-kind__name', c.kind + ' 리뷰'));
-    var head = el('div', 'review-kind__head');
-    var badge = buildBadge(c.badge);
-    if (badge) head.appendChild(badge);
-    else head.appendChild(el('span', 'label text-secondary', '급한 리뷰는 아니에요'));
-    kindSlot.appendChild(head);
+  // 어떤 리뷰인지: 손님 리뷰 카드 맨 위의 종류 스티커와 배지 (DESIGN.md 3-3, 3번).
+  // 리뷰 보기의 '확인 필요' 배지는 누르면 아래로 고르기 영역(아코디언)이 열린다.
+  // 종류를 고르거나 [급함으로 옮기기]를 누르면 닫힌다 (PRD 4장 예외 ①)
+  function buildKindHead(review, c) {
+    var wrap = el('div', 'kind-head');
+    var row = el('div', 'kind-head__row');
+    var sticker = el('span', 'kind-sticker label', c.kind + ' 리뷰');
+    row.appendChild(sticker);
 
-    if (c.reason) kindSlot.appendChild(el('p', 'caption review-card__reason review-card__reason--' + c.badge, c.reason));
-    if (review.ownerUrgent) kindSlot.appendChild(el('p', 'caption text-secondary', '사장님이 급함으로 옮긴 리뷰예요'));
+    var panelId = 'kind-panel';
+    if (c.badge === 'check') {
+      var toggle = el('button', 'badge-toggle');
+      toggle.type = 'button';
+      toggle.setAttribute('data-action', 'toggle-kind');
+      toggle.setAttribute('aria-expanded', kindPanelOpen ? 'true' : 'false');
+      toggle.setAttribute('aria-controls', panelId);
+      var badge = buildBadge('check');
+      badge.insertAdjacentHTML('beforeend', CHEVRON_ICON);
+      toggle.appendChild(badge);
+      toggle.appendChild(el('span', 'visually-hidden', kindPanelOpen ? ' 고르기 닫기' : ' 눌러서 고르기'));
+      row.appendChild(toggle);
+    } else if (c.badge) {
+      row.appendChild(buildBadge(c.badge));
+    }
+    wrap.appendChild(row);
 
-    if (c.confused || review.ownerKind) {
-      var ask = el('p', 'body', review.ownerKind
-        ? '사장님이 고른 종류예요. 바꾸려면 다시 골라 주세요'
-        : 'AI가 헷갈린 리뷰예요. 어떤 리뷰인지 골라 주세요');
+    if (c.reason) wrap.appendChild(el('p', 'caption review-card__reason review-card__reason--' + c.badge, c.reason));
+    if (review.ownerUrgent) wrap.appendChild(el('p', 'caption text-secondary', '사장님이 급함으로 옮긴 리뷰예요'));
+    else if (review.ownerKind) wrap.appendChild(el('p', 'caption text-secondary', '사장님이 고른 종류예요'));
+
+    if (c.badge === 'check') {
+      var panel = el('div', 'kind-panel');
+      panel.id = panelId;
+      panel.hidden = !kindPanelOpen;
+      var ask = el('p', 'body', c.confused
+        ? 'AI가 헷갈린 리뷰예요. 어떤 리뷰인지 골라 주세요'
+        : '어떤 리뷰인지 골라 주세요');
       ask.id = 'kind-ask';
-      kindSlot.appendChild(ask);
+      panel.appendChild(ask);
       var group = el('div', 'kind-chips');
       group.setAttribute('role', 'radiogroup');
       group.setAttribute('aria-labelledby', 'kind-ask');
@@ -344,7 +363,7 @@
         var chip = el('button', 'chip label');
         chip.type = 'button';
         chip.setAttribute('role', 'radio');
-        var on = review.ownerKind === k;
+        var on = c.kind === k;
         chip.setAttribute('aria-checked', on ? 'true' : 'false');
         chip.setAttribute('data-action', 'pick-kind');
         chip.setAttribute('data-kind', k);
@@ -352,16 +371,38 @@
         chip.appendChild(el('span', '', k));
         group.appendChild(chip);
       });
-      kindSlot.appendChild(group);
+      panel.appendChild(group);
+      panel.appendChild(buildMoveButton('btn btn--secondary'));
+      wrap.appendChild(panel);
     }
+    return wrap;
+  }
 
-    if (c.badge !== 'urgent') {
-      var move = el('button', 'btn btn--secondary', '급함으로 옮기기');
-      move.type = 'button';
-      move.setAttribute('data-action', 'move-urgent');
-      kindSlot.appendChild(move);
-    }
+  function buildMoveButton(className) {
+    var move = el('button', className, '급함으로 옮기기');
+    move.type = 'button';
+    move.setAttribute('data-action', 'move-urgent');
+    return move;
+  }
+
+  // 손님 리뷰 카드: 종류·배지 → 별점·닉네임·날짜 → 원문 → (배지 없는 리뷰) [급함으로 옮기기]
+  function renderOriginal(review) {
+    var c = Rules.classify(review);
+    originalSlot.textContent = '';
+    originalSlot.appendChild(buildKindHead(review, c));
+    originalSlot.appendChild(buildMeta(review));
+    originalSlot.appendChild(el('p', 'review-card__text body', review.text));
+    if (!c.badge) originalSlot.appendChild(buildMoveButton('btn btn--text'));
     return c;
+  }
+
+  function toggleKindPanel() {
+    var review = findReview(currentReviewId);
+    if (!review) return;
+    kindPanelOpen = !kindPanelOpen;
+    renderOriginal(review);
+    var toggle = originalSlot.querySelector('[data-action="toggle-kind"]');
+    if (toggle) toggle.focus();
   }
 
   function moveToUrgent() {
@@ -370,9 +411,10 @@
     review.ownerUrgent = true;
     review.movedUrgentAt = new Date().toISOString(); // 9단계 사용 기록에서 옮긴 횟수를 셀 때 쓴다
     Store.saveReviews(reviews);
-    renderKind(review);
+    kindPanelOpen = false;
+    renderOriginal(review);
     // 누른 버튼이 사라지므로 초점을 새 배지로 옮긴다
-    var badge = kindSlot.querySelector('.badge');
+    var badge = originalSlot.querySelector('.badge');
     badge.setAttribute('tabindex', '-1');
     badge.focus();
     showToast('급함으로 옮겼어요. 목록 맨 위에 보여요.', true);
@@ -380,14 +422,16 @@
 
   function pickKind(kind) {
     var review = findReview(currentReviewId);
-    if (!review || KINDS.indexOf(kind) === -1 || review.ownerKind === kind) return;
+    if (!review || KINDS.indexOf(kind) === -1) return;
+    var changed = Rules.classify(review).kind !== kind || review.ownerKind !== kind;
     review.ownerKind = kind;
+    kindPanelOpen = false; // 고르면 닫힌다
     Store.saveReviews(reviews);
-    var c = renderKind(review);
-    var chip = kindSlot.querySelector('[data-kind="' + kind + '"]');
-    if (chip) chip.focus();
+    var c = renderOriginal(review);
+    var toggle = originalSlot.querySelector('[data-action="toggle-kind"]') || originalSlot.querySelector('.kind-sticker');
+    if (toggle) { if (!toggle.matches('button')) toggle.setAttribute('tabindex', '-1'); toggle.focus(); }
     // 사장님이 아직 고치지 않은 초안은 고른 종류에 맞게 다시 만든다
-    if (!review.draft || !review.draft.edited) {
+    if (changed && (!review.draft || !review.draft.edited)) {
       review.draft = null;
       Store.saveReviews(reviews);
       renderDraft(review, c);
@@ -476,9 +520,8 @@
     originalSlot.textContent = '';
     draftJob++;
     if (!review) return;
-    var c = renderKind(review);
-    originalSlot.appendChild(buildMeta(review));
-    originalSlot.appendChild(el('p', 'review-card__text body', review.text));
+    kindPanelOpen = false;
+    var c = renderOriginal(review);
     renderDraft(review, c);
   }
 
@@ -516,6 +559,7 @@
     if (action === 'back') back();
     if (action === 'import') importReviews();
     if (action === 'move-urgent') moveToUrgent();
+    if (action === 'toggle-kind') toggleKindPanel();
     if (action === 'pick-kind') pickKind(target.getAttribute('data-kind'));
     if (action === 'regenerate') regenerate();
     if (action === 'capture' && !captureBusy) captureInput.click();

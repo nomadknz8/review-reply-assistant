@@ -355,7 +355,6 @@ nav.stack { gap: var(--button-gap); }
 .review-card__reason--urgent { color: var(--text-primary); }
 
 .stack-sm { display: flex; flex-direction: column; gap: var(--space-md); }
-.review-kind__head { display: flex; align-items: center; }
 .stack-sm > .btn { align-self: stretch; }
 
 /* 'AI가 쓴 초안' 라벨 (DESIGN.md Components 2). 누를 수 없는 표시용 */
@@ -379,6 +378,54 @@ nav.stack { gap: var(--button-gap); }
   border: 1px dashed var(--text-secondary);
   color: var(--text-secondary);
 }
+
+/* 어떤 리뷰인지: 손님 리뷰 카드 맨 위 (DESIGN.md Components 3-3) */
+.kind-head { display: flex; flex-direction: column; gap: var(--space-sm); }
+.kind-head__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+}
+/* 종류 스티커: 누를 수 없는 표시용 */
+.kind-sticker {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+  color: var(--text-primary);
+  font-weight: 700;
+}
+.kind-sticker:focus { outline: none; }
+/* 리뷰 보기의 '확인 필요' 배지는 누르면 고르기 영역이 열린다. 누르는 영역은 48px */
+.badge-toggle {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target-min);
+  min-width: var(--touch-target-min);
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.badge-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-sm); }
+.badge-toggle__chevron { transition: transform var(--duration) var(--easing); }
+.badge-toggle[aria-expanded="true"] .badge-toggle__chevron { transform: rotate(180deg); }
+/* 펼친 고르기 영역 */
+.kind-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  border-radius: var(--radius-md);
+  background: var(--background);
+  border: 1px solid var(--border);
+}
+.kind-panel[hidden] { display: none; }
 
 /* 종류 고르기 칩 (DESIGN.md Components 5 칩 모양) */
 .kind-chips {
