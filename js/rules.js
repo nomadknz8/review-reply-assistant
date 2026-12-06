@@ -30,7 +30,7 @@
 
   // 별점 머리줄: "* 5.0", "★ 4.5" (기호 하나 + 숫자) 또는 "5.0 •" (소수 + 구분점)
   var HEADER_SYMBOL = /^[*★⭐]\s*([0-5](?:\.\d)?)(?![\d./\-])/;
-  var HEADER_DECIMAL = /^([0-5]\.\d)(?=\s*[•·])/;
+  var HEADER_DECIMAL = /^([0-5]\.\d)(?=\s*[•·ㆍ])/;
   // 배달 앱이 붙이는 배달 방식 표시 (한집배달, 알뜰배달, 포장 등)는 닉네임이 아니다
   var DELIVERY_TAG = /(?:^|\s)\S*(?:배달|포장|픽업)(?=\s|$)/g;
 
@@ -72,7 +72,7 @@
   }
 
   function cleanRest(s) {
-    return s.replace(/[·•‧|,/*]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return s.replace(/[·•‧ㆍ|,/*]+/g, ' ').replace(/\s+/g, ' ').trim();
   }
 
   function looksLikeNickname(line) {
@@ -176,12 +176,102 @@
     return { reviews: reviews, skipped: skipped };
   }
 
+  // ---------- 캡처 화면에서 읽은 글 정리 ----------
+  // 글자 인식(js/ocr.js)이 돌려준 줄 목록을 붙여넣기 칸에 넣을 글로 바꾼다.
+  // lines: [{ text, confidence(0~100), x0, x1 }] (화면 위에서 아래 순서)
+  // 돌려주는 값: { text, reviews: 찾은 리뷰 수, lowConfidence: 흐릿하게 읽힌 줄 수 }
+  var LOW_CONFIDENCE = 60;
+  var OCR_RATING = /([0-5]\.\d)\s*[·•ㆍ]/;             // "5.0ㆍ지난달" (별 아이콘은 글자로 못 읽음)
+  var OCR_NOISE = [
+    /^\d{1,2}:\d{2}(?!\d)/,                         // 휴대폰 상태 표시줄 시각 "9:41"
+    /^리뷰\s*[\d,]+\s*개/,                           // "리뷰 23개" 같은 화면 제목
+    /^[^\s/]+\/\d+/                                   // 메뉴 태그 "반반치킨/1(...)"
+  ];
+  var OWNER_REPLY = /^사장님\s*(?:답글|댓글)/;          // 이미 달린 사장님 답글
+
+  function isHangul(ch) { return /[\uAC00-\uD7A3]/.test(ch || ''); }
+
+  // 화면 폭 때문에 줄이 바뀐 곳은 이어 붙이고, 실제 줄바꿈은 남긴다
+  function joinBodyLines(lines) {
+    if (!lines.length) return '';
+    var right = Math.max.apply(null, lines.map(function (l) { return l.x1 || 0; }));
+    var out = lines[0].text;
+    for (var i = 1; i < lines.length; i++) {
+      var prev = lines[i - 1];
+      var wrapped = right > 0 && (prev.x1 || 0) >= right * 0.85;
+      if (!wrapped) out += '\n';
+      else if (isHangul(prev.text.slice(-1)) && isHangul(lines[i].text.charAt(0))) out += ''; // 단어 중간에서 잘림
+      else out += ' ';
+      out += lines[i].text;
+    }
+    return out;
+  }
+
+  function ocrLinesToText(rawLines) {
+    var lines = (rawLines || []).map(function (l) {
+      return {
+        text: String(l.text || '').replace(/ㆍ/g, '·').replace(/\s+/g, ' ').trim(),
+        confidence: typeof l.confidence === 'number' ? l.confidence : 100,
+        x0: l.x0 || 0,
+        x1: l.x1 || 0
+      };
+    }).filter(function (l) {
+      if (l.text.length < 2) return false;
+      return !OCR_NOISE.some(function (re) { return re.test(l.text); });
+    });
+
+    var headers = [];
+    lines.forEach(function (l, i) { if (OCR_RATING.test(l.text)) headers.push(i); });
+
+    // 별점 줄을 못 찾으면 읽은 글을 그대로 넘긴다 (사장님이 칸에서 정리)
+    if (!headers.length) {
+      return {
+        text: joinBodyLines(lines),
+        reviews: 0,
+        lowConfidence: lines.filter(function (l) { return l.confidence < LOW_CONFIDENCE; }).length
+      };
+    }
+
+    // 리뷰 시작: 별점 줄 바로 앞 줄이 닉네임처럼 보이면 그 줄부터
+    var starts = headers.map(function (h) {
+      var prev = lines[h - 1];
+      var prevIsHeaderEnd = headers.indexOf(h - 1) !== -1;
+      return prev && !prevIsHeaderEnd && prev.text.length <= 20 && !/[.!?~…]$/.test(prev.text) ? h - 1 : h;
+    });
+
+    var blocks = [];
+    var low = 0;
+    starts.forEach(function (start, k) {
+      var h = headers[k];
+      var end = k + 1 < starts.length ? starts[k + 1] : lines.length;
+      var out = [];
+      if (start < h) out.push(lines[start].text);
+
+      // 별점 줄: 앞쪽 깨진 별 아이콘 글자는 버리고 "* 5.0 · 지난달 · 한집배달" 형태로
+      var head = lines[h].text;
+      var m = head.match(OCR_RATING);
+      out.push('* ' + m[1] + ' ' + head.slice(head.indexOf(m[0]) + m[1].length).trim());
+
+      var body = [];
+      for (var i = h + 1; i < end; i++) {
+        if (OWNER_REPLY.test(lines[i].text)) break; // 사장님 답글부터는 리뷰가 아님
+        body.push(lines[i]);
+      }
+      [lines[start], lines[h]].concat(body).forEach(function (l) { if (l.confidence < LOW_CONFIDENCE) low++; });
+      var text = joinBodyLines(body);
+      if (text) out.push(text);
+      blocks.push(out.join('\n'));
+    });
+
+    return { text: blocks.join('\n\n'), reviews: blocks.length, lowConfidence: low };
+  }
+
   // 같은 리뷰인지 판단하는 열쇠: 닉네임 + 띄어쓰기를 정리한 본문
   function reviewKey(review) {
     return review.nickname + '|' + review.text.replace(/\s+/g, ' ').trim();
   }
 
-  var api = { parseReviews: parseReviews, reviewKey: reviewKey };
+  var api = { parseReviews: parseReviews, reviewKey: reviewKey, ocrLinesToText: ocrLinesToText };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RRARules = api;
 })(this);

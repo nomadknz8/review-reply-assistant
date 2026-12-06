@@ -183,6 +183,15 @@ nav.stack { gap: var(--button-gap); }
 }
 .btn--secondary:active { background: var(--primary-soft); }
 
+/* 본문 안 버튼은 글자를 키워 한 줄에 안 들어가면 두 줄로 (하단 고정 버튼은 영역이 두 줄로 바뀜) */
+.screen__body .btn {
+  white-space: normal;
+  line-height: 1.4;            /* DESIGN.md label 줄 간격 */
+  padding-top: var(--space-sm);
+  padding-bottom: var(--space-sm);
+  text-align: center;
+}
+
 .btn--text {
   min-height: var(--button-height-secondary);
   width: auto;

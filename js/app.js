@@ -209,6 +209,75 @@
       (duplicates ? ' ' + duplicates + '개는 이미 있어서 뺐어요.' : ''), true);
   }
 
+  // ---------- 캡처 화면 불러오기 (휴대폰 안에서 글자 인식) ----------
+  var captureInput = document.getElementById('capture-input');
+  var captureBusy = false;
+
+  function captureMessage(done, total, p) {
+    if (p.stage === 'prepare' && !window.RRAOcr.isReady()) {
+      return '글자 읽기 도구를 준비하고 있어요. 처음 한 번만 시간이 걸려요.';
+    }
+    var pct = p.stage === 'read' ? ' ' + Math.round(p.progress * 100) + '%' : '';
+    return '캡처에서 글자를 읽고 있어요' + (total > 1 ? ' (' + (done + 1) + '/' + total + '장)' : '') + pct;
+  }
+
+  function readCaptures(files) {
+    files = Array.prototype.filter.call(files || [], function (f) { return /^image\//.test(f.type); });
+    if (!files.length || captureBusy) return;
+    captureBusy = true;
+    document.querySelector('.home__paste').setAttribute('aria-busy', 'true');
+    setPasteMessage(captureMessage(0, files.length, { stage: 'prepare', progress: 0 }));
+
+    var texts = [];
+    var found = 0;
+    var low = 0;
+    var chain = Promise.resolve();
+    files.forEach(function (file, i) {
+      chain = chain.then(function () {
+        return window.RRAOcr.readImage(file, function (p) {
+          setPasteMessage(captureMessage(i, files.length, p));
+        });
+      }).then(function (lines) {
+        var result = Rules.ocrLinesToText(lines);
+        if (result.text) texts.push(result.text);
+        found += result.reviews;
+        low += result.lowConfidence;
+      });
+    });
+
+    chain.then(function () {
+      if (!texts.length) {
+        setPasteMessage('캡처에서 글자를 찾지 못했어요. 리뷰 글이 잘 보이게 다시 캡처해 주세요.');
+        return;
+      }
+      var current = pasteInput.value.replace(/\s+$/, '');
+      pasteInput.value = (current ? current + '\n\n' : '') + texts.join('\n\n');
+      var msg = found
+        ? '캡처 ' + files.length + '장에서 리뷰 ' + found + '개를 읽어 칸에 넣었어요. 틀린 글자가 없는지 확인하고 [리뷰 가져오기]를 눌러 주세요.'
+        : '캡처에서 별점이 있는 리뷰를 찾지 못해 읽은 글을 그대로 넣었어요. 리뷰만 남기고 정리한 뒤 [리뷰 가져오기]를 눌러 주세요.';
+      if (low) msg += ' 흐릿하게 읽힌 줄이 ' + low + '개 있어요. 앱 화면과 비교해 주세요.';
+      setPasteMessage(msg);
+      document.querySelector('.home__paste').scrollIntoView({ block: 'start' });
+    }).catch(function () {
+      setPasteMessage('캡처를 읽지 못했어요. 인터넷 연결을 확인하고 다시 불러오거나, 리뷰 글을 복사해 붙여 넣어 주세요.');
+    }).then(function () {
+      captureBusy = false;
+      document.querySelector('.home__paste').removeAttribute('aria-busy');
+      captureInput.value = ''; // 같은 캡처를 다시 고를 수 있게
+    });
+  }
+
+  captureInput.addEventListener('change', function () { readCaptures(captureInput.files); });
+
+  // 컴퓨터에서 캡처 이미지를 칸에 바로 붙여 넣은 경우
+  pasteInput.addEventListener('paste', function (event) {
+    var files = event.clipboardData && event.clipboardData.files;
+    if (files && Array.prototype.some.call(files, function (f) { return /^image\//.test(f.type); })) {
+      event.preventDefault();
+      readCaptures(files);
+    }
+  });
+
   // ---------- 리뷰 보기 ----------
   var originalSlot = document.querySelector('[data-slot="review-original"]');
 
@@ -253,6 +322,7 @@
     var action = target.getAttribute('data-action');
     if (action === 'back') back();
     if (action === 'import') importReviews();
+    if (action === 'capture' && !captureBusy) captureInput.click();
     if (action === 'expand') {
       var text = target.closest('.review-card').querySelector('.review-card__text');
       text.classList.remove('review-card__text--clamp');
