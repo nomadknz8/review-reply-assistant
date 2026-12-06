@@ -14,7 +14,7 @@
   'use strict';
 
   var BLANK = '[여기에 답을 적어 주세요]';
-  var DEFAULT_GREETING = '안녕하세요. 사장입니다.'; // 7단계에서 가게 정보의 인사말로 바꾼다
+  var DEFAULT_GREETING = '안녕하세요. 사장입니다.'; // 가게 정보에 인사말·가게 이름이 없을 때
   var DELAY_MIN_MS = 800;   // 진짜 AI처럼 잠깐 기다린다
   var DELAY_MAX_MS = 1600;
   var TIMEOUT_MS = 10000;   // (예시) PRD US-02 '10초 안에'. 넘으면 기본 틀 (P-05)
@@ -77,8 +77,16 @@
     return !n || n === '손님' ? '고객님' : n + '님';
   }
 
-  function opening(review, greeting) {
-    return nameOf(review) + ', ' + (greeting || DEFAULT_GREETING);
+  // 7단계: 인사말 > 가게 이름으로 만든 인사 > 기본 인사
+  function greetingOf(shop) {
+    shop = shop || {};
+    if (shop.greeting && shop.greeting.trim()) return shop.greeting.trim();
+    if (shop.name && shop.name.trim()) return '안녕하세요. ' + shop.name.trim() + '입니다.';
+    return DEFAULT_GREETING;
+  }
+
+  function opening(review, shop) {
+    return nameOf(review) + ', ' + greetingOf(shop);
   }
 
   var PRAISE = [
@@ -107,9 +115,9 @@
 
   // 초안을 줄 단위로 만든다. 줄마다 역할을 붙여 말투 버튼이 다룰 수 있게 한다
   // role: open(인사) · core(꼭 필요한 말) · apology(사과) · extra(덧붙이는 말) · end(맺음)
-  function composeLines(review, kind, attempt, greeting) {
+  function composeLines(review, kind, attempt, shop) {
     var text = review.text || '';
-    var lines = [{ role: 'open', text: opening(review, greeting) }];
+    var lines = [{ role: 'open', owner: true, text: opening(review, shop) }];
     var add = function (role, t) { lines.push({ role: role, text: t }); };
 
     if (kind === '칭찬') {
@@ -134,7 +142,79 @@
       add('core', BLANK);
       add('end', '궁금한 점은 언제든 남겨 주세요.');
     }
+    // 7단계: 맺음말을 정해 두었으면 마지막 줄을 맺음말로
+    if (shop && shop.closing && shop.closing.trim()) {
+      lines = lines.filter(function (l) { return l.role !== 'end'; });
+      lines.push({ role: 'end', owner: true, text: shop.closing.trim() });
+    }
     return lines;
+  }
+
+  // ---------- 7단계: 말투 예시 읽기 (가짜 AI, D22) ----------
+  // 사장님이 붙여 넣은 예전 답글에서 문장 끝(~요 / ~습니다), 이모티콘, 느낌표 습관만 읽는다
+  var EMOJIS = ['^^', 'ㅎㅎ', ':)', '😊', '🙏', '❤️', '♥'];
+  function analyzeStyle(sample) {
+    sample = (sample || '').trim();
+    if (!sample) return null;
+    var yo = (sample.match(/요[.!?~^ㅎ)♥\s]*(?=\s|$)/g) || []).length;
+    var formal = (sample.match(/(?:습니다|니다|십시오)[.!?~^ㅎ)\s]*(?=\s|$)/g) || []).length;
+    var emoji = null, most = 0;
+    EMOJIS.forEach(function (e) {
+      var n = sample.split(e).length - 1;
+      if (n > most) { most = n; emoji = e; }
+    });
+    var sentences = Math.max(1, (sample.match(/[.!?~]+(?:\s|$)|[요다](?:\s|$)/g) || []).length);
+    var bangs = (sample.match(/!/g) || []).length;
+    return {
+      ending: yo > formal ? 'yo' : formal > yo ? 'formal' : null,
+      emoji: most >= 1 ? emoji : null,
+      exclaim: bangs / sentences >= 0.2
+    };
+  }
+
+  function describeStyle(style) {
+    if (!style) return '';
+    var parts = [];
+    if (style.ending === 'yo') parts.push("부드러운 '~요'");
+    if (style.ending === 'formal') parts.push("깍듯한 '~습니다'");
+    if (style.emoji) parts.push('이모티콘 ' + style.emoji + ' 사용');
+    parts.push(style.exclaim ? '느낌표 자주' : '느낌표 거의 안 씀');
+    return parts.join(' · ');
+  }
+
+  // '~습니다' → '~요'
+  var TO_YO = [
+    [/감사합니다/g, '감사해요'], [/고맙습니다/g, '고마워요'], [/죄송합니다/g, '죄송해요'],
+    [/확인하겠습니다/g, '확인할게요'], [/살펴보겠습니다/g, '살펴볼게요'], [/힘이 납니다/g, '힘이 나요'],
+    [/무겁습니다/g, '무거워요']
+  ];
+  // '~요' → '~습니다' (말투 예시가 깍듯할 때. [더 정중하게]와 달리 "진심으로"는 넣지 않는다)
+  var TO_FORMAL = [
+    [/기뻐요/g, '기쁩니다'], [/반가워요/g, '반갑습니다'], [/마음이에요/g, '마음입니다'],
+    [/좋아졌어요/g, '좋아졌습니다'], [/있네요/g, '있습니다'], [/찾아 주세요/g, '찾아 주시기 바랍니다'],
+    [/남겨 주세요/g, '남겨 주시기 바랍니다'], [/되셨길 바라요/g, '되셨기를 바랍니다']
+  ];
+
+  function applyStyle(lines, style) {
+    if (!style) return lines;
+    var out = lines.map(function (l) {
+      if (l.owner) return l; // 사장님이 쓴 인사말·맺음말은 그대로
+      var t = l.text;
+      if (style.ending === 'yo') TO_YO.forEach(function (r) { t = t.replace(r[0], r[1]); });
+      if (style.ending === 'formal') TO_FORMAL.forEach(function (r) { t = t.replace(r[0], r[1]); });
+      if (!style.exclaim) t = t.replace(/!/g, '.');
+      return { role: l.role, owner: l.owner, text: t };
+    });
+    // 이모티콘은 AI가 쓴 마지막 줄에 하나 (사장님이 쓴 맺음말은 건드리지 않는다)
+    if (style.emoji && !out.some(function (l) { return l.text.indexOf(style.emoji) !== -1; })) {
+      for (var i = out.length - 1; i > 0; i--) {
+        if (!out[i].owner) {
+          out[i] = { role: out[i].role, owner: false, text: out[i].text + ' ' + style.emoji };
+          break;
+        }
+      }
+    }
+    return out;
   }
 
   // [더 정중하게]: 문장 끝을 '~습니다'로, "진심으로"를 한 번 더한다
@@ -143,7 +223,11 @@
     [/마음이에요/g, '마음입니다'], [/좋아졌어요/g, '좋아졌습니다'], [/있네요/g, '있습니다'],
     [/찾아 주세요/g, '찾아 주시기 바랍니다'], [/남겨 주세요/g, '남겨 주시기 바랍니다'],
     [/되셨길 바라요/g, '되셨기를 바랍니다'], [/고맙습니다/g, '감사드립니다'],
-    [/죄송합니다/g, '진심으로 사과드립니다'], [/!/g, '.']
+    [/죄송합니다/g, '진심으로 사과드립니다'], [/!/g, '.'],
+    // 말투 예시가 '~요'일 때 바뀐 끝맺음도 되돌린다 (7단계)
+    [/감사해요/g, '감사합니다'], [/고마워요/g, '감사드립니다'], [/죄송해요/g, '진심으로 사과드립니다'],
+    [/확인할게요/g, '확인하겠습니다'], [/살펴볼게요/g, '살펴보겠습니다'], [/힘이 나요/g, '힘이 납니다'],
+    [/무거워요/g, '무겁습니다']
   ];
 
   function applyTone(lines, tone) {
@@ -165,35 +249,44 @@
       // 인사 + 사과 + 꼭 필요한 말만
       out = out.filter(function (l) { return l.role === 'open' || l.role === 'core' || l.role === 'apology'; });
     }
-    var text = out.map(function (l) { return l.text; }).join('\n');
     if (tone.polite) {
-      POLITE.forEach(function (r) { text = text.replace(r[0], r[1]); });
-      // 두 번 "진심으로"가 나오면 처음 것만 남긴다
-      var first = text.indexOf('진심으로');
-      if (first !== -1) text = text.slice(0, first + 4) + text.slice(first + 4).replace(/진심으로 /g, '');
+      // 사장님이 쓴 인사말·맺음말은 건드리지 않는다. "진심으로"는 한 번만
+      var used = false;
+      out = out.map(function (l) {
+        if (l.owner) return l;
+        var t = l.text;
+        POLITE.forEach(function (r) { t = t.replace(r[0], r[1]); });
+        if (t.indexOf('진심으로') !== -1) {
+          if (used) t = t.replace(/진심으로 /g, '');
+          used = true;
+        }
+        return { role: l.role, owner: l.owner, text: t };
+      });
     }
-    return text;
+    return out.map(function (l) { return l.text; }).join('\n');
   }
 
   // 초안 글을 만든다 (화면 없이 쓸 수 있는 순수 함수). 위험 리뷰면 null
-  // options: attempt([다시 만들기] 횟수), greeting(7단계), tone({ short, polite, noApology })
+  // options: attempt([다시 만들기] 횟수), shop(7단계 가게 정보), tone({ short, polite, noApology })
   function compose(review, kind, options) {
     options = options || {};
     if (kind === '위험') return null;
-    return applyTone(composeLines(review, kind, options.attempt || 0, options.greeting), options.tone);
+    var shop = options.shop || {};
+    var lines = composeLines(review, kind, options.attempt || 0, shop);
+    return applyTone(applyStyle(lines, analyzeStyle(shop.sample)), options.tone);
   }
 
   // [사과 빼고]는 사과 문장이 있는 초안에서만 보인다
   function hasApology(review, kind, options) {
     if (kind === '위험') return false;
     options = options || {};
-    return composeLines(review, kind, options.attempt || 0, options.greeting)
+    return composeLines(review, kind, options.attempt || 0, options.shop)
       .some(function (l) { return l.role === 'apology'; });
   }
 
   // 생성이 늦거나 실패했을 때 먼저 보여 줄 기본 틀 (P-05)
-  function fallback(review) {
-    return [nameOf(review) + ', 리뷰 남겨 주셔서 감사합니다.', BLANK].join('\n');
+  function fallback(review, shop) {
+    return [opening(review, shop), '리뷰 남겨 주셔서 감사합니다.', BLANK].join('\n');
   }
 
   // 확인용: 지연·실패를 일부러 만든다 (사용자에게 보이는 기능 아님)
@@ -218,6 +311,9 @@
     TIMEOUT_MS: TIMEOUT_MS,
     compose: compose,
     hasApology: hasApology,
+    analyzeStyle: analyzeStyle,
+    describeStyle: describeStyle,
+    greetingOf: greetingOf,
     fallback: fallback,
     generate: generate,
     test: test

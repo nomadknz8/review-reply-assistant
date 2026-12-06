@@ -452,8 +452,11 @@
 
   // 돌려주는 값: [{ type, start, end, sentence, word, reason, replacement, key }]
   // keep: 사장님이 [그대로 두기]를 고른 열쇠 목록 (다시 표시하지 않는다)
-  function checkDraft(text, review, keep) {
+  // menu: 가게 정보에 적은 우리 가게 메뉴 (7단계). 흔한 음식 이름 목록에 더해 본다
+  function checkDraft(text, review, keep, menu) {
     keep = keep || [];
+    var foods = FOOD_WORDS.concat((menu || []).filter(function (m) { return m && FOOD_WORDS.indexOf(m) === -1; }))
+      .sort(function (a, b) { return b.length - a.length; }); // 긴 이름 먼저 (예: 반반치킨 > 치킨)
     var reviewText = (review && review.text) || '';
     var issues = [];
     splitSentences(text || '').forEach(function (s) {
@@ -476,8 +479,8 @@
         add('personal', personal[0], '전화번호·주소 같은 개인정보는 답글에 넣지 않아요.', cleaned.replace(/\s{2,}/g, ' ').trim() || SAFE_SENTENCE);
         return;
       }
-      for (var i = 0; i < FOOD_WORDS.length; i++) {
-        var food = FOOD_WORDS[i];
+      for (var i = 0; i < foods.length; i++) {
+        var food = foods[i];
         if (s.text.indexOf(food) !== -1 && reviewText.indexOf(food) === -1 &&
             (review && review.nickname || '').indexOf(food) === -1) {
           add('menu', food, "'" + food + "'" + topicJosa(food) + ' 리뷰에 없는 메뉴예요. 맞는지 확인해 주세요.', s.text.split(food).join('음식'));

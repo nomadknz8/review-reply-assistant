@@ -90,15 +90,49 @@
       <h1 class="title-lg" id="shop-title" tabindex="-1">내 가게 설정</h1>
       <section class="stack" aria-labelledby="shop-card-title">
         <h2 class="title-md" id="shop-card-title">가게 정보</h2>
-        <div class="card" data-slot="shop-form">
-          <p class="caption text-secondary">7단계에서 채워요</p>
+        <form class="card stack shop-form" data-slot="shop-form" novalidate>
+          <p class="caption text-secondary">모두 선택 입력이에요. 한 번 저장하면 이 휴대폰에 남아요. 전화번호·주소는 적지 않아요.</p>
+          <div class="form-field">
+            <label class="label" for="shop-name">가게 이름</label>
+            <input class="field" id="shop-name" name="name" type="text" maxlength="30" autocomplete="organization" placeholder="예) 맛나분식">
+          </div>
+          <div class="form-field">
+            <label class="label" for="shop-greeting">인사말</label>
+            <input class="field" id="shop-greeting" name="greeting" type="text" maxlength="60" aria-describedby="shop-greeting-help shop-greeting-error" placeholder="예) 안녕하세요, 맛나분식 사장입니다 :)">
+            <p class="caption text-secondary" id="shop-greeting-help">초안 첫 줄의 손님 닉네임 뒤에 붙어요. 비우면 가게 이름으로 인사해요.</p>
+            <p class="caption field-error" id="shop-greeting-error" hidden></p>
+          </div>
+          <div class="form-field">
+            <label class="label" for="shop-closing">맺음말</label>
+            <input class="field" id="shop-closing" name="closing" type="text" maxlength="60" aria-describedby="shop-closing-help shop-closing-error" placeholder="예) 오늘도 맛있는 하루 보내세요!">
+            <p class="caption text-secondary" id="shop-closing-help">초안 마지막 줄이 돼요.</p>
+            <p class="caption field-error" id="shop-closing-error" hidden></p>
+          </div>
+          <div class="form-field">
+            <label class="label" for="shop-sample">말투 예시</label>
+            <textarea class="field" id="shop-sample" name="sample" rows="4" maxlength="600" aria-describedby="shop-sample-help shop-style"
+              placeholder="예) 맛있게 드셔 주셔서 감사해요 ^^ 다음에도 정성껏 준비할게요."></textarea>
+            <p class="caption text-secondary" id="shop-sample-help">예전에 직접 쓴 답글 1~3개를 붙여 넣어 주세요. 문장 끝(~요/~습니다), 이모티콘, 느낌표 습관을 따라 해요.</p>
+            <p class="label shop-style" id="shop-style" aria-live="polite" hidden></p>
+          </div>
+          <div class="form-field">
+            <label class="label" for="shop-menu">메뉴</label>
+            <input class="field" id="shop-menu" name="menu" type="text" maxlength="200" aria-describedby="shop-menu-help" placeholder="예) 반반치킨, 레드콤보, 웨지감자">
+            <p class="caption text-secondary" id="shop-menu-help">쉼표(,)로 나눠 적어 주세요. 리뷰에 없는 메뉴가 답글에 들어가면 노란 밑줄로 알려 드려요.</p>
+          </div>
+        </form>
+      </section>
+      <section class="stack" aria-labelledby="shop-preview-title">
+        <h2 class="title-md" id="shop-preview-title">미리 보기</h2>
+        <div class="card stack-sm">
+          <p class="caption text-secondary">칭찬 리뷰에는 초안이 이렇게 나와요.</p>
+          <p class="body-lg draft-preview" data-slot="shop-preview" aria-live="polite"></p>
         </div>
       </section>
     </main>
     <footer class="bottom-bar bottom-bar--split">
       <button type="button" class="btn btn--secondary" data-action="back">돌아가기</button>
-      <!-- 7단계에서 연결 -->
-      <button type="button" class="btn btn--primary" data-todo="7단계">저장하기</button>
+      <button type="button" class="btn btn--primary" data-action="save-shop">저장하기</button>
     </footer>
   </section>
 

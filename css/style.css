@@ -583,6 +583,16 @@ nav.stack { gap: var(--button-gap); }
 .draft-flag__actions .btn { flex: 1 1 auto; width: auto; }
 .risk-guide__list { margin: 0; padding-left: 1.25em; display: flex; flex-direction: column; gap: var(--space-sm); }
 
+/* ---------- 내 가게 설정 (7단계) ---------- */
+.form-field { display: flex; flex-direction: column; gap: var(--space-sm); }
+.shop-form textarea.field { resize: vertical; }
+/* 입력 안내: 빨강(error)은 앱 오류 전용이라 쓰지 않는다 (DESIGN.md Don'ts) */
+.field[aria-invalid="true"] { border: 2px solid var(--text-primary); padding: calc(var(--space-md) - 1px); }
+.field-error { color: var(--text-primary); font-weight: 700; }
+.field-error[hidden], .shop-style[hidden] { display: none; }
+.shop-style { color: var(--primary); }
+.draft-preview { white-space: pre-line; overflow-wrap: anywhere; }
+
 .review-card__stars { color: var(--text-primary); }
 .review-card__star  { color: var(--accent); }
 

@@ -40,6 +40,7 @@
     }
     if (name === 'home') renderHome();
     if (name === 'review') renderReview();
+    if (name === 'shop') renderShop();
 
     var current = null;
     document.querySelectorAll('.screen').forEach(function (el) {
@@ -541,7 +542,7 @@
 
   function draftIssues(review) {
     var d = review.draft;
-    return d && d.text ? Rules.checkDraft(d.text, review, d.keep) : [];
+    return d && d.text ? Rules.checkDraft(d.text, review, d.keep, menuList(getShop())) : [];
   }
 
   function buildDraftLabel(edited) {
@@ -599,7 +600,7 @@
       group.setAttribute('aria-label', '말투');
       TONES.forEach(function (t) {
         if (t.key === 'noApology' && !(d.tone && d.tone.noApology) &&
-            !Drafts.hasApology(review, c.kind, { attempt: d.attempt })) return;
+            !Drafts.hasApology(review, c.kind, { attempt: d.attempt, shop: getShop() })) return;
         var on = !!(d.tone && d.tone[t.key]);
         var chip = button('chip label', '', 'tone');
         chip.setAttribute('data-tone', t.key);
@@ -656,7 +657,10 @@
       }
     }
 
-    if (c.kind !== '위험' && (!d || !d.text || d.kind !== c.kind || d.source === 'owner')) {
+    // D21: 가게 정보를 바꾼 뒤, 고치지도 복사하지도 않은 AI 초안은 새 정보로 다시 만든다 (다시 만들기 횟수에 넣지 않음)
+    var stale = d && d.text && d.source === 'ai' && !d.edited && !review.copiedAt &&
+      (d.shopAt || null) !== (getShop().savedAt || null);
+    if (c.kind !== '위험' && (!d || !d.text || d.kind !== c.kind || d.source === 'owner' || stale)) {
       generateDraft(review, c, { attempt: (d && d.attempt) || 0, tone: (d && d.tone) || {} }, null);
       return;
     }
@@ -687,16 +691,17 @@
     var hadFocus = document.activeElement && draftSlot.contains(document.activeElement) || before;
     if (hadFocus) loading.focus();
 
-    Drafts.generate(review, c.kind, { attempt: spec.attempt, tone: spec.tone }).then(function (text) {
+    Drafts.generate(review, c.kind, { attempt: spec.attempt, tone: spec.tone, shop: getShop() }).then(function (text) {
       return { text: text, source: 'ai' };
     }, function () {
-      return { text: Drafts.fallback(review), source: 'fallback' };
+      return { text: Drafts.fallback(review, getShop()), source: 'fallback' };
     }).then(function (result) {
       if (job !== draftJob) return; // 그사이 다른 리뷰로 갔거나 다시 눌렀다
       remember(review, before);
       review.draft = {
         text: result.text, aiText: result.text, source: result.source, kind: c.kind,
-        attempt: spec.attempt, tone: spec.tone, edited: false, createdAt: new Date().toISOString()
+        attempt: spec.attempt, tone: spec.tone, edited: false, createdAt: new Date().toISOString(),
+        shopAt: getShop().savedAt || null
       };
       Store.saveReviews(reviews);
       if (currentReviewId !== review.id) return;
@@ -1018,6 +1023,77 @@
     renderDraft(review, c);
   }
 
+  // ---------- 내 가게 설정 (7단계, PRD US-03 · US-04) ----------
+  var shopForm = document.querySelector('[data-slot="shop-form"]');
+  var shopPreview = document.querySelector('[data-slot="shop-preview"]');
+  var shopStyle = document.getElementById('shop-style');
+  var SHOP_FIELDS = ['name', 'greeting', 'closing', 'sample', 'menu'];
+  var PREVIEW_REVIEW = { id: 'preview', nickname: '단골손님', stars: 5, text: '항상 맛있게 먹고 있어요. 또 시킬게요!' };
+
+  function getShop() { return Store.getShop(); }
+
+  // 메뉴 칸 → 목록
+  function menuList(shop) {
+    return String((shop && shop.menu) || '').split(/[,，、\n]/).map(function (m) { return m.trim(); }).filter(Boolean);
+  }
+
+  function readShopForm() {
+    var shop = {};
+    SHOP_FIELDS.forEach(function (k) { shop[k] = shopForm.elements[k].value.trim(); });
+    return shop;
+  }
+
+  function renderShopPreview() {
+    var shop = readShopForm();
+    shopPreview.textContent = Drafts.compose(PREVIEW_REVIEW, '칭찬', { shop: shop });
+    var style = Drafts.analyzeStyle(shop.sample);
+    shopStyle.hidden = !style;
+    shopStyle.textContent = style ? '읽은 말투: ' + Drafts.describeStyle(style) : '';
+  }
+
+  function renderShop() {
+    var shop = getShop();
+    SHOP_FIELDS.forEach(function (k) { shopForm.elements[k].value = shop[k] || ''; });
+    ['greeting', 'closing'].forEach(function (k) { setFieldError(k, ''); });
+    renderShopPreview();
+  }
+
+  function setFieldError(name, text) {
+    var box = document.getElementById('shop-' + name + '-error');
+    var input = shopForm.elements[name];
+    box.textContent = text;
+    box.hidden = !text;
+    if (text) input.setAttribute('aria-invalid', 'true');
+    else input.removeAttribute('aria-invalid');
+  }
+
+  // 인사말·맺음말에 약속 문장이나 개인정보가 있으면 저장하지 않고 알린다 (P-01)
+  function checkOwnLine(name, text) {
+    var issue = Rules.checkDraft(text, { text: '' }).filter(function (i) { return i.type === 'promise' || i.type === 'personal'; })[0];
+    setFieldError(name, issue ? issue.reason + ' 이 문장은 모든 답글에 들어가요.' : '');
+    return !issue;
+  }
+
+  function saveShop() {
+    var shop = readShopForm();
+    var ok = checkOwnLine('greeting', shop.greeting) & checkOwnLine('closing', shop.closing);
+    if (!ok) {
+      var bad = shopForm.querySelector('[aria-invalid="true"]');
+      bad.focus();
+      return;
+    }
+    shop.savedAt = new Date().toISOString(); // D21: 이 값이 바뀌면 고치지 않은 초안을 새로 만든다
+    Store.saveShop(shop);
+    showToast('가게 정보를 저장했어요. 새 초안부터 반영돼요.', true);
+  }
+
+  shopForm.addEventListener('input', function (event) {
+    // 고치기 시작하면 그 칸의 안내는 지운다
+    if (event.target.name === 'greeting' || event.target.name === 'closing') setFieldError(event.target.name, '');
+    renderShopPreview();
+  });
+  shopForm.addEventListener('submit', function (event) { event.preventDefault(); saveShop(); });
+
   // ---------- 토스트 (DESIGN.md Components 8) ----------
   var toast = document.querySelector('.toast');
   var toastTimer = null;
@@ -1058,6 +1134,7 @@
     if (action === 'tone') toggleTone(target.getAttribute('data-tone'));
     if (action === 'undo-draft') undoDraft();
     if (action === 'copy') copyReply();
+    if (action === 'save-shop') saveShop();
     if (action === 'show-guide') toggleGuide();
     if (action === 'write-own') writeOwn();
     if (action === 'flag-fix') fixIssue(+target.getAttribute('data-issue'));

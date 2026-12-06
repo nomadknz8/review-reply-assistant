@@ -8,7 +8,8 @@
 
   var KEYS = {
     started: 'rra.started',  // 첫 실행 안내를 봤는지
-    reviews: 'rra.reviews'   // 가져온 리뷰 목록
+    reviews: 'rra.reviews',  // 가져온 리뷰 목록
+    shop: 'rra.shop'         // 가게 정보 (7단계): 이름·인사말·맺음말·말투 예시·메뉴
   };
 
   var memory = {};
@@ -33,6 +34,11 @@
       var list = read(KEYS.reviews);
       return Array.isArray(list) ? list : [];
     },
-    saveReviews: function (list) { return write(KEYS.reviews, list); }
+    saveReviews: function (list) { return write(KEYS.reviews, list); },
+    getShop: function () {
+      var shop = read(KEYS.shop);
+      return shop && typeof shop === 'object' ? shop : {};
+    },
+    saveShop: function (shop) { return write(KEYS.shop, shop); }
   };
 })(this);
