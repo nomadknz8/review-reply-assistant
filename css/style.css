@@ -413,7 +413,24 @@ nav.stack { gap: var(--button-gap); }
   -webkit-tap-highlight-color: transparent;
 }
 .badge-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-sm); }
-.badge-toggle__chevron { transition: transform var(--duration) var(--easing); }
+/* 카드 좌우를 꽉 채우는 한 줄: 왼쪽 "확인 필요", 오른쪽 끝 화살표 (DESIGN.md 3번, v1.2.1) */
+.badge-toggle { flex: 1 1 100%; width: 100%; }
+.badge-toggle .badge {
+  width: 100%;
+  min-height: var(--touch-target-min);
+  padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-md);
+}
+.badge-toggle__chevron {
+  width: 2rem;                 /* 32px 동그라미 안에 화살표 */
+  height: 2rem;
+  margin-left: auto;
+  padding: 0.375rem;
+  border-radius: var(--radius-pill);
+  background: var(--review-needed-text);
+  color: var(--review-needed-bg);
+  stroke-width: 3;
+  transition: transform var(--duration) var(--easing);
+}
 .badge-toggle[aria-expanded="true"] .badge-toggle__chevron { transform: rotate(180deg); }
 /* 펼친 고르기 영역 */
 .kind-panel {
