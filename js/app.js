@@ -1,14 +1,21 @@
 /*
- * 사장님 답글 비서 — 화면 전환 (0단계 뼈대)
+ * 사장님 답글 비서 — 화면과 버튼 동작
  * 화면은 페이지 하나 안에서 바꿔 보여 준다. 주소(URL)는 바꾸지 않는다 (project.md 3장).
  * 휴대폰의 뒤로 가기 버튼으로 앞 화면에 돌아갈 수 있도록 history 상태만 쌓는다.
  */
 (function () {
   'use strict';
 
-  var SCREENS = ['start', 'home', 'review', 'shop', 'guide'];
-  var STARTED_KEY = 'rra.started'; // 첫 실행 안내를 봤는지 (7단계에서 store.js로 옮긴다)
+  var Store = window.RRAStore;
+  var Rules = window.RRARules;
 
+  var SCREENS = ['start', 'home', 'review', 'shop', 'guide'];
+  var TOAST_MS = 3000; // DESIGN.md Components 8: 3초 뒤 사라짐
+
+  var reviews = Store.getReviews();
+  var currentReviewId = null;
+
+  // ---------- 하단 버튼 영역 높이 ----------
   // 보이는 하단 버튼 영역의 실제 높이를 --bar-space로 알려 준다.
   // 글자를 키우면 버튼이 두 줄이 되어 영역이 커지므로, 본문과 토스트가 가려지지 않게 한다.
   var barObserver = 'ResizeObserver' in window ? new ResizeObserver(function (entries) {
@@ -24,23 +31,33 @@
     if (bar) document.documentElement.style.setProperty('--bar-space', bar.getBoundingClientRect().height + 'px');
   }
 
-  function show(name) {
+  // ---------- 화면 전환 ----------
+  function show(name, state) {
     if (SCREENS.indexOf(name) === -1) name = 'home';
+    if (name === 'review') {
+      currentReviewId = state && state.reviewId;
+      if (!findReview(currentReviewId)) name = 'home'; // 지워졌거나 없는 리뷰
+    }
+    if (name === 'home') renderHome();
+    if (name === 'review') renderReview();
+
     var current = null;
     document.querySelectorAll('.screen').forEach(function (el) {
       el.hidden = el.getAttribute('data-screen') !== name;
       if (!el.hidden) current = el;
     });
     updateBarSpace(current);
+    updateClampButtons(current);
     window.scrollTo(0, 0);
     // 화면 낭독기와 키보드 사용자를 위해 새 화면 제목으로 초점을 옮긴다
-    var title = document.querySelector('.screen[data-screen="' + name + '"] h1');
+    var title = current && current.querySelector('h1');
     if (title) title.focus({ preventScroll: true });
   }
 
-  function go(name) {
-    history.pushState({ screen: name }, '');
-    show(name);
+  function go(name, extra) {
+    var state = Object.assign({ screen: name }, extra || {});
+    history.pushState(state, '');
+    show(name, state);
   }
 
   function back() {
@@ -52,15 +69,178 @@
     }
   }
 
-  function hasStarted() {
-    try { return localStorage.getItem(STARTED_KEY) === '1'; } catch (e) { return false; }
+  // ---------- 리뷰 카드 ----------
+  function findReview(id) {
+    for (var i = 0; i < reviews.length; i++) if (reviews[i].id === id) return reviews[i];
+    return null;
   }
 
-  function markStarted() {
-    try { localStorage.setItem(STARTED_KEY, '1'); } catch (e) { /* 저장 못 해도 화면은 넘어간다 */ }
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
   }
 
+  // 별점 · 닉네임 · 날짜 줄 (DESIGN.md Components 1)
+  function buildMeta(review) {
+    var meta = el('span', 'review-card__meta');
+    if (review.stars === null || review.stars === undefined) {
+      meta.appendChild(el('span', 'caption text-secondary', '별점 없음'));
+    } else {
+      var stars = el('span', 'review-card__stars label');
+      stars.setAttribute('aria-label', '별점 ' + review.stars + '점');
+      var star = el('span', 'review-card__star', '★');
+      star.setAttribute('aria-hidden', 'true');
+      var num = el('span', '', ' ' + review.stars);
+      num.setAttribute('aria-hidden', 'true');
+      stars.appendChild(star);
+      stars.appendChild(num);
+      meta.appendChild(stars);
+    }
+    meta.appendChild(el('span', 'label', review.nickname));
+    if (review.date) meta.appendChild(el('span', 'caption text-secondary', review.date));
+    return meta;
+  }
+
+  function buildListCard(review) {
+    var li = el('li');
+    var card = el('article', 'card review-card');
+
+    var open = el('button', 'review-card__open');
+    open.type = 'button';
+    open.setAttribute('data-open-review', review.id);
+    open.appendChild(buildMeta(review));
+    var text = el('span', 'review-card__text review-card__text--clamp body', review.text);
+    open.appendChild(text);
+
+    var more = el('button', 'btn btn--text', '전체 보기');
+    more.type = 'button';
+    more.setAttribute('data-action', 'expand');
+    more.setAttribute('aria-expanded', 'false');
+    more.hidden = true; // 4줄을 넘을 때만 보인다 (updateClampButtons)
+
+    card.appendChild(open);
+    card.appendChild(more);
+    li.appendChild(card);
+    return li;
+  }
+
+  // 4줄을 넘는 리뷰에만 [전체 보기]를 보여 준다. 글자 크기·화면 폭이 바뀌면 다시 잰다
+  function updateClampButtons(scope) {
+    if (!scope) return;
+    scope.querySelectorAll('.review-card').forEach(function (card) {
+      var text = card.querySelector('.review-card__text--clamp');
+      var more = card.querySelector('[data-action="expand"]');
+      if (!text || !more) return;
+      more.hidden = text.scrollHeight <= text.clientHeight + 1;
+    });
+  }
+
+  // ---------- 홈 ----------
+  var homeBody = document.querySelector('.screen[data-screen="home"] .screen__body');
+  var listSection = document.querySelector('.home__list');
+  var list = document.querySelector('[data-slot="review-list"]');
+  var pasteInput = document.getElementById('paste-input');
+  var pasteMessage = document.getElementById('paste-message');
+
+  function renderHome() {
+    list.textContent = '';
+    reviews.forEach(function (review) { list.appendChild(buildListCard(review)); });
+    var has = reviews.length > 0;
+    listSection.hidden = !has;
+    homeBody.classList.toggle('home--has-reviews', has);
+  }
+
+  function setPasteMessage(text) {
+    pasteMessage.textContent = text || '';
+    pasteMessage.hidden = !text;
+  }
+
+  function focusPaste() {
+    document.querySelector('.home__paste').scrollIntoView({ block: 'start' });
+    pasteInput.focus({ preventScroll: true });
+  }
+
+  function importReviews() {
+    var raw = pasteInput.value;
+    if (!raw.trim()) {
+      setPasteMessage('붙여 넣은 리뷰가 없어요. 배달 앱에서 리뷰를 복사해 위 칸에 붙여 넣어 주세요.');
+      focusPaste();
+      return;
+    }
+
+    var parsed = Rules.parseReviews(raw);
+    if (!parsed.reviews.length) {
+      setPasteMessage('리뷰 글을 찾지 못했어요. 별점·닉네임만 있는지 확인해 주세요.');
+      focusPaste();
+      return;
+    }
+
+    var known = {};
+    reviews.forEach(function (r) { known[Rules.reviewKey(r)] = true; });
+
+    var pastedAt = new Date().toISOString();
+    var added = 0;
+    var duplicates = 0;
+    parsed.reviews.forEach(function (r, i) {
+      var key = Rules.reviewKey(r);
+      if (known[key]) { duplicates++; return; }
+      known[key] = true;
+      r.id = Date.now().toString(36) + '-' + i.toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+      r.pastedAt = pastedAt;
+      reviews.push(r);
+      added++;
+    });
+
+    setPasteMessage('');
+    pasteInput.value = '';
+
+    if (!added) {
+      showToast('새 리뷰가 없어요. 모두 이미 가져온 리뷰예요.', false);
+      return;
+    }
+
+    Store.saveReviews(reviews);
+    renderHome();
+    updateClampButtons(homeBody);
+    window.scrollTo(0, 0);
+    showToast('리뷰 ' + added + '개를 가져왔어요.' +
+      (duplicates ? ' ' + duplicates + '개는 이미 있어서 뺐어요.' : ''), true);
+  }
+
+  // ---------- 리뷰 보기 ----------
+  var originalSlot = document.querySelector('[data-slot="review-original"]');
+
+  function renderReview() {
+    var review = findReview(currentReviewId);
+    originalSlot.textContent = '';
+    if (!review) return;
+    originalSlot.appendChild(buildMeta(review));
+    originalSlot.appendChild(el('p', 'review-card__text body', review.text));
+  }
+
+  // ---------- 토스트 (DESIGN.md Components 8) ----------
+  var toast = document.querySelector('.toast');
+  var toastTimer = null;
+  var CHECK_ICON = '<svg class="toast__icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+
+  function showToast(text, success) {
+    toast.innerHTML = (success ? CHECK_ICON : '');
+    toast.appendChild(el('span', '', text));
+    toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toast.hidden = true; }, TOAST_MS);
+  }
+
+  // ---------- 버튼 ----------
   document.addEventListener('click', function (event) {
+    var openBtn = event.target.closest('[data-open-review]');
+    if (openBtn) {
+      go('review', { reviewId: openBtn.getAttribute('data-open-review') });
+      return;
+    }
+
     var target = event.target.closest('[data-go], [data-action]');
     if (!target) return;
 
@@ -72,19 +252,38 @@
 
     var action = target.getAttribute('data-action');
     if (action === 'back') back();
+    if (action === 'import') importReviews();
+    if (action === 'expand') {
+      var text = target.closest('.review-card').querySelector('.review-card__text');
+      text.classList.remove('review-card__text--clamp');
+      target.hidden = true;
+      target.setAttribute('aria-expanded', 'true');
+    }
     if (action === 'start') {
-      markStarted();
+      Store.markStarted();
       history.replaceState({ screen: 'home' }, '');
       show('home');
     }
   });
 
+  // 글을 고치기 시작하면 안내 문구는 지운다
+  pasteInput.addEventListener('input', function () { if (!pasteMessage.hidden) setPasteMessage(''); });
+
   window.addEventListener('popstate', function (event) {
-    show(event.state && event.state.screen ? event.state.screen : 'home');
+    var state = event.state || {};
+    show(state.screen || 'home', state);
+  });
+
+  var resizeTimer = null;
+  window.addEventListener('resize', function () {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () {
+      updateClampButtons(document.querySelector('.screen:not([hidden])'));
+    }, 150);
   });
 
   // 첫 화면: 처음이면 '처음 시작', 아니면 홈
-  var first = hasStarted() ? 'home' : 'start';
+  var first = Store.hasStarted() ? 'home' : 'start';
   history.replaceState({ screen: first }, '');
   show(first);
 

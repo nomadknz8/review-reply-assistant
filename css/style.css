@@ -221,6 +221,115 @@ nav.stack { gap: var(--button-gap); }
   }
 }
 
+/* ---------- 홈: 리뷰가 있으면 목록 먼저, 붙여넣기는 아래 ---------- */
+.home__list[hidden] { display: none; }
+.screen__body > .home__list  { order: 1; }
+.screen__body > .home__paste { order: 0; }
+.home--has-reviews .home__list  { order: 0; }
+.home--has-reviews .home__paste { order: 1; }
+.screen__body > h1 { order: -1; }
+.screen__body > nav { order: 2; }
+
+/* ---------- 입력칸 (DESIGN.md Components 6과 같은 모양) ---------- */
+.field {
+  display: block;
+  width: 100%;
+  min-height: var(--touch-target-min);
+  padding: var(--space-md);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 1.125rem;         /* body 18px */
+  line-height: 1.6;
+  letter-spacing: var(--letter-spacing);
+  resize: vertical;
+}
+.field::placeholder { color: var(--text-secondary); }
+.field:focus {
+  outline: none;
+  border: 2px solid var(--primary);
+  padding: calc(var(--space-md) - 1px);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ---------- 리뷰 카드 (DESIGN.md Components 1) ---------- */
+.review-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--stack-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.review-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+/* 카드 전체를 누르면 리뷰 보기로 간다 */
+.review-card__open {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  width: 100%;
+  min-height: var(--touch-target-min);
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.review-card__open:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 4px;
+  border-radius: var(--radius-sm);
+}
+
+.review-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-md);
+  row-gap: var(--space-xs);
+}
+
+.review-card__stars { color: var(--text-primary); }
+.review-card__star  { color: var(--accent); }
+
+.review-card__text {
+  display: block;
+  white-space: pre-line;
+}
+/* 4줄까지 보이고 나머지는 [전체 보기]로 펼친다 */
+.review-card__text--clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow: hidden;
+}
+
+.review-card .btn--text { align-self: flex-start; padding: 0; }
+.review-card .btn--text[hidden] { display: none; }
+
 /* ---------- 토스트 (DESIGN.md Components 8) ---------- */
 .toast {
   position: fixed;
@@ -236,6 +345,12 @@ nav.stack { gap: var(--button-gap); }
   font-size: 1.125rem;
 }
 .toast[hidden] { display: none; }
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+}
+.toast__icon { flex: none; width: 24px; height: 24px; color: var(--success); }
 
 /* ---------- 움직임 줄이기 ---------- */
 @media (prefers-reduced-motion: reduce) {
