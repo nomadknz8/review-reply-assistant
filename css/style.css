@@ -1,0 +1,243 @@
+/*
+ * 사장님 답글 비서 — 스타일
+ * 모든 값은 DESIGN.md(v1.1.0)에서 옮겨 왔다. 여기에 없는 색·글꼴·간격을 새로 만들지 않는다.
+ * 글자 크기는 기기 글자 크기 설정을 따르도록 rem으로 쓴다 (1rem = 16px 기준, 값은 DESIGN.md와 같다).
+ */
+
+:root {
+  /* colors */
+  --background: #FBF8F3;
+  --surface: #FFFFFF;
+  --surface-muted: #F3EEE6;
+  --border: #E2DBD0;
+  --text-primary: #2B2622;
+  --text-secondary: #5E554C;
+  --text-on-primary: #FFFFFF;
+
+  --primary: #1F5F5B;
+  --primary-pressed: #174A47;
+  --primary-soft: #E3EFEC;
+  --accent: #C8693A;
+  --accent-soft: #F8E7DC;
+
+  --draft-label-bg: #E6EEF7;
+  --draft-label-text: #2C4F7C;
+  --draft-label-border: #B9CBE2;
+  --review-needed-bg: #FFF1D6;
+  --review-needed-text: #8A4B00;
+  --review-needed-border: #E8A33D;
+  --review-needed-underline: #E8A33D;
+  --urgent-badge-bg: #2B2622;
+  --urgent-badge-text: #FFFFFF;
+
+  --success: #2E7D4F;
+  --error: #B3261E;
+  --focus-ring: #2C7A75;
+
+  /* typography */
+  --font-family: 'Pretendard', 'Apple SD Gothic Neo', 'Noto Sans KR', system-ui, sans-serif;
+  --letter-spacing: -0.01em;
+
+  /* spacing */
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-xl: 24px;
+  --space-2xl: 32px;
+  --space-3xl: 48px;
+  --screen-padding: 20px;
+  --card-padding: 20px;
+  --stack-gap: 16px;
+  --button-gap: 12px;
+  --touch-target-min: 48px;
+  --button-height-primary: 56px;
+  --button-height-secondary: 48px;
+  --bottom-bar-height: 88px;
+
+  /* radius */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  /* elevation */
+  --elevation-card: 0 1px 3px rgba(43, 38, 34, 0.08);
+  --elevation-bottom-bar: 0 -2px 8px rgba(43, 38, 34, 0.08);
+
+  /* motion */
+  --duration: 150ms;
+  --easing: ease-out;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--text-primary);
+  font-family: var(--font-family);
+  font-size: 1.125rem;        /* body 18px */
+  line-height: 1.6;
+  font-weight: 400;
+  letter-spacing: var(--letter-spacing);
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+h1, h2, h3, p {
+  margin: 0;
+}
+
+/* ---------- 글자 단계 (DESIGN.md typography.scale) ---------- */
+.title-lg { font-size: 1.625rem; line-height: 1.35; font-weight: 700; }  /* 26px */
+.title-md { font-size: 1.375rem; line-height: 1.4;  font-weight: 700; }  /* 22px */
+.body-lg  { font-size: 1.25rem;  line-height: 1.6;  font-weight: 400; }  /* 20px */
+.body     { font-size: 1.125rem; line-height: 1.6;  font-weight: 400; }  /* 18px */
+.label    { font-size: 1rem;     line-height: 1.4;  font-weight: 600; }  /* 16px */
+.caption  { font-size: 1rem;     line-height: 1.5;  font-weight: 400; }  /* 16px, 최소 크기 */
+
+.text-secondary { color: var(--text-secondary); }
+
+/* ---------- 화면 ---------- */
+.screen[hidden] { display: none; }
+
+.screen__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xl);
+  max-width: 430px;            /* platform 기준 폭 360–430px */
+  margin: 0 auto;
+  padding: var(--space-xl) var(--screen-padding);
+  /* 하단 고정 버튼 영역 + 여백만큼 비워 둔다.
+     --bar-space는 app.js가 보이는 하단 영역의 실제 높이로 채운다(글자를 키우면 영역이 커진다). */
+  padding-bottom: calc(var(--bar-space, calc(var(--bottom-bar-height) + env(safe-area-inset-bottom, 0px))) + var(--space-xl));
+}
+
+.screen__body > h1:focus { outline: none; }
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+nav.stack { gap: var(--button-gap); }
+
+/* ---------- 카드 (DESIGN.md Components 1) ---------- */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--card-padding);
+  box-shadow: var(--elevation-card);
+}
+
+/* ---------- 버튼 (DESIGN.md Components 4) ---------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: var(--touch-target-min);
+  padding: 0 var(--space-lg);
+  border-radius: var(--radius-md);
+  font-family: inherit;
+  font-size: 1.125rem;         /* button 18px */
+  line-height: 1.0;
+  font-weight: 700;
+  letter-spacing: var(--letter-spacing);
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--duration) var(--easing);
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.btn--primary {
+  min-height: var(--button-height-primary);
+  background: var(--primary);
+  color: var(--text-on-primary);
+  border: none;
+}
+.btn--primary:active { background: var(--primary-pressed); }
+
+.btn--secondary {
+  min-height: var(--button-height-secondary);
+  background: var(--surface);
+  color: var(--primary);
+  border: 1.5px solid var(--primary);
+}
+.btn--secondary:active { background: var(--primary-soft); }
+
+.btn--text {
+  min-height: var(--button-height-secondary);
+  width: auto;
+  background: none;
+  border: none;
+  color: var(--primary);
+  text-decoration: none;
+}
+
+/* ---------- 하단 고정 버튼 영역 (DESIGN.md Components 7) ---------- */
+.bottom-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;             /* 글자를 키워 한 줄에 안 들어가면 두 줄로 (주요 버튼이 아래) */
+  align-items: center;
+  gap: var(--button-gap);
+  min-height: calc(var(--bottom-bar-height) + env(safe-area-inset-bottom, 0px));
+  padding: var(--space-lg) var(--screen-padding);
+  padding-bottom: calc(var(--space-lg) + env(safe-area-inset-bottom, 0px));
+  background: var(--surface);
+  box-shadow: var(--elevation-bottom-bar);
+}
+
+/* 보조 버튼은 왼쪽, 주요 버튼은 엄지가 닿는 오른쪽 */
+.bottom-bar--split .btn--secondary { flex: 1 0 auto; width: auto; }
+.bottom-bar--split .btn--primary   { flex: 2 0 auto; width: auto; }
+
+@media (min-width: 431px) {
+  .bottom-bar {
+    left: 50%;
+    width: 430px;
+    transform: translateX(-50%);
+  }
+}
+
+/* ---------- 토스트 (DESIGN.md Components 8) ---------- */
+.toast {
+  position: fixed;
+  left: var(--screen-padding);
+  right: var(--screen-padding);
+  bottom: calc(var(--bar-space, calc(var(--bottom-bar-height) + env(safe-area-inset-bottom, 0px))) + var(--space-md));
+  max-width: calc(430px - 2 * var(--screen-padding));
+  margin: 0 auto;
+  padding: var(--space-lg);
+  border-radius: var(--radius-md);
+  background: var(--text-primary);
+  color: var(--text-on-primary);
+  font-size: 1.125rem;
+}
+.toast[hidden] { display: none; }
+
+/* ---------- 움직임 줄이기 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
