@@ -256,5 +256,5 @@
   - 캐시 헤더가 위 규칙대로 붙음
   - 캡처 읽기(OCR) 시험 통과, 외부 서버 요청 없음
 - 남은 일
-  - 사장님: Firebase 프로젝트 만들기 → 프로젝트 ID 알려 주기 → PC에서 `firebase init hosting:github`로 배포 열쇠 등록
+  - (끝남) 사장님이 Firebase 프로젝트를 만들고 `firebase init hosting:github`로 배포 열쇠를 GitHub에 등록함 (2026-12-07)
   - 실제 주소(https)에서 휴대폰으로 화면·캡처 읽기·복사 확인
