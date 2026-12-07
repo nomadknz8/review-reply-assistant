@@ -250,7 +250,7 @@
 - 결정: D27 GitHub Actions로 main에 올라오면 자동 배포 / D28 앱 파일만 공개(`index.html`·`css`·`js`·`vendor`), 맨 위 `.md` 기획 문서와 `.git`·`.github`는 올리지 않음 / D29 `index.html`·`css`·`js`는 열 때마다 새 버전 확인(no-cache), `vendor`(OCR 엔진·한국어 데이터)는 1주일 보관 / D30 Hosting은 파일만 내려주므로 8단계 안내 문구는 그대로 (11단계에서 고침)
 - 바꾼 것
   - `firebase.json`: 공개 범위·캐시·보안 헤더(nosniff, no-referrer)
-  - `.firebaserc`, `.github/workflows/deploy.yml`: 프로젝트 ID 자리는 `PROJECT_ID` (ID를 받으면 채움). 배포 열쇠가 GitHub에 없으면 배포를 건너뛰고 안내만 남김
+  - `.firebaserc`, `.github/workflows/deploy.yml`: 프로젝트 `review-reply-3332f` (주소 https://review-reply-3332f.web.app). 배포 열쇠가 GitHub에 없으면 배포를 건너뛰고 안내만 남김
 - 확인한 것 (Firebase Hosting 에뮬레이터)
   - 올라갈 파일 17개만 (기획 문서·설정 파일 제외)
   - 캐시 헤더가 위 규칙대로 붙음
