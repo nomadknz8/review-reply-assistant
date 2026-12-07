@@ -257,4 +257,6 @@
   - 캡처 읽기(OCR) 시험 통과, 외부 서버 요청 없음
 - 남은 일
   - (끝남) 사장님이 Firebase 프로젝트를 만들고 `firebase init hosting:github`로 배포 열쇠를 GitHub에 등록함 (2026-12-07)
-  - 실제 주소(https)에서 휴대폰으로 화면·캡처 읽기·복사 확인
+  - (끝남) 첫 배포 성공 2026-12-07 — https://review-reply-3332f.web.app (GitHub Actions 'Production deploy succeeded')
+    - 처음엔 작업 전체(job) 단위에서 열쇠를 확인하는 방식이 열쇠를 못 찾아 배포를 건너뜀 → 단계(step) 안에서 확인하도록 바꿈
+  - 사장님 휴대폰으로 실제 주소에서 화면·캡처 읽기·복사 확인 (이 작업 환경에서는 web.app 주소에 접속할 수 없음)
