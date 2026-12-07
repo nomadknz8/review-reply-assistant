@@ -13,16 +13,22 @@ permissions:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    env:
-      HAS_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_REVIEW_REPLY_3332F != '' }}
     steps:
       - name: 배포 열쇠 확인
-        if: env.HAS_KEY != 'true'
-        run: echo "::notice::배포 열쇠가 아직 없어서 배포를 건너뜁니다. firebase init hosting:github 를 먼저 실행해 주세요."
+        id: key
+        env:
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_REVIEW_REPLY_3332F }}
+        run: |
+          if [ -n "$KEY" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::배포 열쇠가 아직 없어서 배포를 건너뜁니다. firebase init hosting:github 를 먼저 실행해 주세요."
+          fi
       - uses: actions/checkout@v4
-        if: env.HAS_KEY == 'true'
+        if: steps.key.outputs.ok == 'true'
       - uses: FirebaseExtended/action-hosting-deploy@v0
-        if: env.HAS_KEY == 'true'
+        if: steps.key.outputs.ok == 'true'
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_REVIEW_REPLY_3332F }}
