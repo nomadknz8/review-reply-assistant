@@ -11,7 +11,7 @@
  *   → 본문 앞의 "수정됨"은 앱 표시라서 버림. 본문 중간 줄바꿈은 그대로 둠.
  * - 리뷰와 리뷰 사이는 빈 줄. 빈 줄이 없어도 "* 5.0" 같은 별점 머리줄에서 새 리뷰로 나눈다.
  * - 리뷰 앞쪽 짧은 줄에 닉네임 · 별점 · 날짜가 올 수 있다 (순서 무관, 한 줄에 섞여도 됨)
- * - 별점: * 5.0 / ★ 4.5 / ★★☆☆☆ / ⭐⭐ / 2점 / 별점 2 / 별점: 4.5
+ * - 별점: * 5.0 / ★ 4.5 / ★★☆☆☆ / ⭐⭐ / 2점 / 별점 2 / 별점: 4.5 / 1.0(숫자만 있는 줄) / "1.0 본문…"(리뷰 맨 앞)
  * - 날짜: 2026.12.05 / 2026-12-05 / 12/05 / 12.05 / 오늘 / 어제 / 3일 전 / 6개월 전 / 지난달
  */
 (function (root) {
@@ -31,6 +31,10 @@
   // 별점 머리줄: "* 5.0", "★ 4.5" (기호 하나 + 숫자) 또는 "5.0 •" (소수 + 구분점)
   var HEADER_SYMBOL = /^[*★⭐]\s*([0-5](?:\.\d)?)(?![\d./\-])/;
   var HEADER_DECIMAL = /^([0-5]\.\d)(?=\s*[•·ㆍ])/;
+  // 숫자만 있는 별점 줄: "1.0", "4.5", "2점" (소수점 없는 "2"는 수량일 수 있어 읽지 않음)
+  var BARE_RATING = /^([0-5]\.\d|[0-5](?:\.\d)?\s*점)$/;
+  // 리뷰 맨 앞에 붙은 별점: "1.0 황당하게도…", "1점 맛없어요" (뒤에 띄어쓰기가 있어야 함. "2.5인분"은 아님)
+  var LEAD_RATING = /^([0-5]\.\d|[0-5](?:\.\d)?\s*점)\s+(?=\S)/;
   // 배달 앱이 붙이는 배달 방식 표시 (한집배달, 알뜰배달, 포장 등)는 닉네임이 아니다
   var DELIVERY_TAG = /(?:^|\s)\S*(?:배달|포장|픽업)(?=\s|$)/g;
 
@@ -45,6 +49,8 @@
 
   // 한 줄에서 별점을 찾아 { stars, rest }로 돌려준다. 없으면 null
   function takeStars(line) {
+    var b = line.match(BARE_RATING);
+    if (b) return { stars: clampStars(parseFloat(b[1])), rest: ' ' };
     var h = line.match(HEADER_SYMBOL) || line.match(HEADER_DECIMAL);
     if (h) return { stars: clampStars(parseFloat(h[1])), rest: line.replace(h[0], ' ') };
     var m = line.match(/[★☆⭐]+/);
@@ -86,6 +92,16 @@
   function parseBlock(lines) {
     var review = { nickname: null, stars: null, date: null, text: '' };
     var i = 0;
+    lines = lines.slice();
+
+    // 본문이 시작되는 줄 맨 앞에 별점이 붙어 있으면 별점으로 읽고 본문에서 뗀다
+    function takeLeadRating() {
+      if (review.stars !== null || i >= lines.length) return;
+      var m = lines[i].match(LEAD_RATING);
+      if (!m) return;
+      review.stars = clampStars(parseFloat(m[1]));
+      lines[i] = lines[i].slice(m[0].length);
+    }
 
     // 앞쪽의 정보 줄(닉네임·별점·날짜)을 읽는다.
     // 마지막 줄은 별점·날짜만 있는 줄일 때만 정보로 읽는다 ("맛있어요" 한 줄짜리 리뷰를 닉네임으로 오해하지 않게)
@@ -115,7 +131,7 @@
         // 남은 글자가 문장이면(또는 마지막 줄에 글자가 남으면) 이 줄부터 본문이다.
         // 이때 찾은 별점·날짜는 본문 속 표현("2점 드립니다")일 수 있으므로 버린다.
         var restIsNickname = rest && !isLast && review.nickname === null && looksLikeNickname(rest);
-        if (rest && !restIsNickname) break;
+        if (rest && !restIsNickname) { takeLeadRating(); break; }
         if (stars !== null) review.stars = stars;
         if (date !== null) review.date = date;
         if (restIsNickname) review.nickname = rest;
@@ -127,6 +143,7 @@
         i++;
         continue;
       }
+      takeLeadRating();
       break;
     }
 
